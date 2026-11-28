@@ -1,4 +1,5 @@
 #include "tf_explorer/simple_wiggle_recovery.hpp"
+#include <stdexcept>
 
 namespace tf_explorer
 {
@@ -14,6 +15,10 @@ SimpleWiggleRecovery::SimpleWiggleRecovery()
   wiggle_speed_ = this->get_parameter("wiggle_speed").as_double();
   wiggle_duration_ = this->get_parameter("wiggle_duration").as_double();
   wiggle_count_ = this->get_parameter("wiggle_count").as_int();
+  // Speed or duration <= 0, or count < 1, means the robot never wiggles: refuse it at start-up.
+  if (!(wiggle_speed_ > 0.0) || !(wiggle_duration_ > 0.0) || wiggle_count_ < 1) {
+    throw std::invalid_argument("wiggle_speed and wiggle_duration must be > 0, wiggle_count >= 1");
+  }
 
   // Create velocity publisher
   vel_pub_ = this->create_publisher<geometry_msgs::msg::Twist>("/cmd_vel", 10);
