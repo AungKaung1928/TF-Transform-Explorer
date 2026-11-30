@@ -4,8 +4,8 @@
 namespace tf_explorer
 {
 
-SimpleWiggleRecovery::SimpleWiggleRecovery()
-: Node("simple_wiggle_recovery")
+SimpleWiggleRecovery::SimpleWiggleRecovery(const rclcpp::NodeOptions & options)
+: Node("simple_wiggle_recovery", options)
 {
   // Declare parameters
   this->declare_parameter("wiggle_speed", 0.5);

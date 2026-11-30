@@ -5,6 +5,7 @@
 #include <chrono>
 #include <cmath>
 #include <memory>
+#include <stdexcept>
 #include <vector>
 
 #include <geometry_msgs/msg/twist.hpp>
@@ -52,6 +53,19 @@ TEST(SimpleWiggleRecovery, AlternatesEndsOnTheRightTurnAndStops)
       exec.spin_once(20ms);
     }
     EXPECT_EQ(turns.size(), count);
+  }
+  rclcpp::shutdown();
+}
+
+TEST(SimpleWiggleRecovery, NonPositiveParametersAreRefused)
+{
+  rclcpp::init(0, nullptr);
+  for (const auto & bad : {rclcpp::Parameter("wiggle_speed", 0.0),
+      rclcpp::Parameter("wiggle_duration", -0.5), rclcpp::Parameter("wiggle_count", 0)})
+  {
+    rclcpp::NodeOptions opts;
+    opts.parameter_overrides({bad});
+    EXPECT_THROW(tf_explorer::SimpleWiggleRecovery{opts}, std::invalid_argument) << bad.get_name();
   }
   rclcpp::shutdown();
 }

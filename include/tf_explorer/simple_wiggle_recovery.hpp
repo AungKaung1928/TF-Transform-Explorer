@@ -19,7 +19,7 @@ namespace tf_explorer
 class SimpleWiggleRecovery : public rclcpp::Node
 {
 public:
-  SimpleWiggleRecovery();
+  explicit SimpleWiggleRecovery(const rclcpp::NodeOptions & options = rclcpp::NodeOptions());
 
 private:
   void timer_callback();
