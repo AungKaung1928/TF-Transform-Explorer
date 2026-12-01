@@ -1,6 +1,7 @@
 #include "tf_explorer/keepout_layer.hpp"
 #include <pluginlib/class_list_macros.hpp>
 #include <nav2_costmap_2d/costmap_math.hpp>
+#include <stdexcept>
 
 namespace tf_explorer
 {
@@ -23,6 +24,12 @@ void KeepoutLayer::onInitialize()
     node->get_parameter(name_ + ".zone_max_x", zone_max_x_);
     node->get_parameter(name_ + ".zone_min_y", zone_min_y_);
     node->get_parameter(name_ + ".zone_max_y", zone_max_y_);
+  }
+
+  // Inverted zone (min >= max) would mark nothing and hide the config mistake.
+  if (zone_min_x_ >= zone_max_x_ || zone_min_y_ >= zone_max_y_) {
+    throw std::invalid_argument(
+            "KeepoutLayer: zone_min_x/y must be smaller than zone_max_x/y");
   }
 
   RCLCPP_INFO(logger_,
