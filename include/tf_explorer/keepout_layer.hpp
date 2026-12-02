@@ -24,6 +24,13 @@ public:
 
   void onInitialize() override;
 
+  // A zone is usable only when min < max on both axes. Written as "<" so NaN is refused too
+  // (every comparison with NaN is false).
+  static bool zoneIsValid(double min_x, double min_y, double max_x, double max_y)
+  {
+    return min_x < max_x && min_y < max_y;
+  }
+
   void updateBounds(
     double robot_x, double robot_y, double robot_yaw,
     double * min_x, double * min_y, double * max_x, double * max_y) override;

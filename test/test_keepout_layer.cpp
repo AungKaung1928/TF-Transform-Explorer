@@ -2,6 +2,8 @@
 // zone x, y in [1.0, 2.0] m, enabled).
 #include <gtest/gtest.h>
 
+#include <limits>
+
 #include <nav2_costmap_2d/cost_values.hpp>
 #include <nav2_costmap_2d/costmap_2d.hpp>
 
@@ -62,4 +64,25 @@ TEST(KeepoutLayer, StaysCurrentAfterReset)
   tf_explorer::KeepoutLayer layer;
   layer.reset();
   EXPECT_TRUE(layer.isCurrent());
+}
+
+// onInitialize refuses a zone that would mark nothing (zoneIsValid false -> invalid_argument).
+TEST(KeepoutLayer, ZoneIsValidAcceptsTheDefaultZone)
+{
+  EXPECT_TRUE(tf_explorer::KeepoutLayer::zoneIsValid(1.0, 1.0, 2.0, 2.0));
+}
+
+TEST(KeepoutLayer, ZoneIsValidRefusesEmptyAndInvertedZones)
+{
+  EXPECT_FALSE(tf_explorer::KeepoutLayer::zoneIsValid(1.0, 1.0, 1.0, 2.0));  // zero width
+  EXPECT_FALSE(tf_explorer::KeepoutLayer::zoneIsValid(1.0, 1.0, 2.0, 1.0));  // zero height
+  EXPECT_FALSE(tf_explorer::KeepoutLayer::zoneIsValid(2.0, 1.0, 1.0, 2.0));  // x inverted
+  EXPECT_FALSE(tf_explorer::KeepoutLayer::zoneIsValid(1.0, 2.0, 2.0, 1.0));  // y inverted
+}
+
+TEST(KeepoutLayer, ZoneIsValidRefusesNaN)
+{
+  const double nan = std::numeric_limits<double>::quiet_NaN();
+  EXPECT_FALSE(tf_explorer::KeepoutLayer::zoneIsValid(nan, 1.0, 2.0, 2.0));
+  EXPECT_FALSE(tf_explorer::KeepoutLayer::zoneIsValid(1.0, 1.0, 2.0, nan));
 }

@@ -26,8 +26,8 @@ void KeepoutLayer::onInitialize()
     node->get_parameter(name_ + ".zone_max_y", zone_max_y_);
   }
 
-  // Inverted zone (min >= max) would mark nothing and hide the config mistake.
-  if (zone_min_x_ >= zone_max_x_ || zone_min_y_ >= zone_max_y_) {
+  // Inverted, empty or NaN zone would mark nothing and hide the config mistake.
+  if (!zoneIsValid(zone_min_x_, zone_min_y_, zone_max_x_, zone_max_y_)) {
     throw std::invalid_argument(
             "KeepoutLayer: zone_min_x/y must be smaller than zone_max_x/y");
   }
