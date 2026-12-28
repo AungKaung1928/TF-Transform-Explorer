@@ -35,9 +35,11 @@ bool jump_detected
 |--------|--------------|---------|
 | `OK` | true | Fresh, no jump. A chain of only static transforms says `OK: static transform, no age` |
 | `STALE` | false | Older than `max_allowed_age_seconds`; also a `/tf` broadcaster that leaves the stamp at 0 |
+| `FUTURE` | false | Stamped more than `max_allowed_age_seconds` ahead of now, `transform_age_seconds` is negative. A smaller lead is `OK`: localisers stamp `map → odom` a little ahead on purpose |
 | `JUMP` | false | Moved more than `max_allowed_jump_meters` between two checks (2 Hz) |
 | `MISSING` | false | No such transform; `transform_age_seconds` is -1 |
 | `NO CLOCK` | false | `use_sim_time` is true but `/clock` has no message; `transform_age_seconds` is -1 |
+| `CLOCK STOPPED` | false | The time from `/clock` has not moved for longer than `max_allowed_age_seconds` of real time, also when the simulation is paused; `transform_age_seconds` is -1 |
 
 
 ## Nav2 Costmap Plugin
@@ -117,7 +119,7 @@ The package's own nodes and the keepout layer read their ROS parameters once, at
 
 | Parameter | Default | Description |
 |-----------|---------|-------------|
-| `max_transform_age` | 1.0s | Transform considered stale after this |
+| `max_transform_age` | 1.0s | Transform considered stale after this, a fault when stamped further ahead than this, and the longest time `/clock` may stand still |
 | `max_position_jump` | 0.5m | Jump threshold for anomaly detection |
 
 ### TF Monitor (`src/tf_monitor_node.cpp`)

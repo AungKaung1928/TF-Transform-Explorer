@@ -16,10 +16,10 @@ namespace tf_explorer
 
 /**
  * TF Anomaly Detector - Monitors TF tree for common problems:
- * 1. Stale transforms (too old)
+ * 1. Stale transforms (too old, or stamped in the future)
  * 2. Position jumps (sudden large movements)
  * 3. Missing frames (transform lookup failures)
- * 4. No running clock (use_sim_time without /clock)
+ * 4. No running clock (use_sim_time without /clock, or /clock stopped)
  * 
  * This demonstrates CUSTOM NODE + CUSTOM MESSAGE creation
  */
@@ -43,6 +43,12 @@ private:
   
   // Timer for periodic checks
   rclcpp::TimerBase::SharedPtr timer_;
+  
+  // Has now() moved since the last check? Measured against a clock that never stops.
+  rclcpp::Clock steady_clock_{RCL_STEADY_TIME};
+  rclcpp::Time last_clock_change_{0, 0, RCL_STEADY_TIME};
+  int64_t last_now_ns_{-1};
+  bool clock_stopped_{false};
   
   // Publisher for our CUSTOM message type
   rclcpp::Publisher<tf_explorer::msg::TFDiagnostics>::SharedPtr diagnostics_pub_;

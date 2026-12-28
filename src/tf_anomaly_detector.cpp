@@ -50,6 +50,14 @@ TFAnomalyDetector::TFAnomalyDetector(const rclcpp::NodeOptions & options)
 
 void TFAnomalyDetector::check_transforms()
 {
+  // now() stands still when /clock stops, and no transform would age. The steady clock runs on.
+  const int64_t now_ns = this->now().nanoseconds();
+  if (now_ns != last_now_ns_) {
+    last_now_ns_ = now_ns;
+    last_clock_change_ = steady_clock_.now();
+  }
+  clock_stopped_ = (steady_clock_.now() - last_clock_change_).seconds() > max_transform_age_;
+
   // Monitor critical navigation transforms
   check_single_transform("map", "odom");
   check_single_transform("odom", "base_link");
@@ -85,12 +93,15 @@ void TFAnomalyDetector::check_single_transform(
   diag.max_allowed_age_seconds = max_transform_age_;
   diag.max_allowed_jump_meters = max_position_jump_;
   
-  // use_sim_time without a /clock message: now() stays 0 and every old transform looks fresh.
-  if (!this->get_clock()->started()) {
+  // Without a running clock every old transform looks fresh.
+  const bool no_clock = !this->get_clock()->started();
+  if (no_clock || clock_stopped_) {
     diag.is_healthy = false;
-    diag.status_message = "NO CLOCK: use_sim_time is true but /clock has no message";
+    diag.status_message = no_clock ?
+      "NO CLOCK: use_sim_time is true but /clock has no message" :
+      "CLOCK STOPPED: the time from /clock does not move";
     diag.transform_age_seconds = -1.0;
-    RCLCPP_WARN_ONCE(this->get_logger(), "%s", diag.status_message.c_str());
+    RCLCPP_WARN_THROTTLE(this->get_logger(), steady_clock_, 5000, "%s", diag.status_message.c_str());
     diagnostics_pub_->publish(diag);
     return;
   }
@@ -107,6 +118,8 @@ void TFAnomalyDetector::check_single_transform(
     diag.transform_age_seconds = age;
     
     bool is_stale = (age > max_transform_age_);
+    // Localisers stamp map -> odom a little ahead on purpose, so only a large lead is a fault.
+    bool is_future = (age < -max_transform_age_);
     
     // Check 2: Position jump detection
     diag.jump_detected = false;
@@ -133,12 +146,16 @@ void TFAnomalyDetector::check_single_transform(
     previous_transforms_[key] = transform;
     
     // Set overall health
-    diag.is_healthy = !is_stale && !diag.jump_detected;
+    diag.is_healthy = !is_stale && !is_future && !diag.jump_detected;
     
     if (is_stale) {
       diag.status_message = "STALE: Transform is " + std::to_string(age) + "s old";
       RCLCPP_WARN_THROTTLE(this->get_logger(), *this->get_clock(), 5000,
         "STALE: %s->%s is %.2fs old", parent.c_str(), child.c_str(), age);
+    } else if (is_future) {
+      diag.status_message = "FUTURE: Transform is " + std::to_string(-age) + "s ahead of now";
+      RCLCPP_WARN_THROTTLE(this->get_logger(), *this->get_clock(), 5000,
+        "FUTURE: %s->%s is %.2fs ahead of now", parent.c_str(), child.c_str(), -age);
     } else if (diag.jump_detected) {
       diag.status_message = "JUMP: Position jumped " + 
         std::to_string(diag.position_jump_meters) + "m";

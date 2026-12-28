@@ -184,6 +184,49 @@ TEST_F(TFAnomalyDetectorTest, NoClockIsUnhealthyUntilTheClockRuns)
   EXPECT_TRUE(ok->is_healthy);
 }
 
+// A stamp from a wrong clock can lie ahead of now(): its age is negative, so it never became stale.
+// Localisers stamp map -> odom a little ahead on purpose, so a small lead is not a fault.
+TEST_F(TFAnomalyDetectorTest, FutureTransformIsUnhealthyButASmallLeadIsNot)
+{
+  auto ok = wait_for(
+    [](const TFDiagnostics & m) {return m.transform_age_seconds < -0.1 && m.is_healthy;},
+    [this]() {send_map_to_odom(0.0, -0.5);});
+  ASSERT_TRUE(ok);
+  EXPECT_EQ(ok->status_message, "OK");
+
+  auto future = wait_for(
+    [](const TFDiagnostics & m) {return m.transform_age_seconds < -1.0;},
+    [this]() {send_map_to_odom(0.0, -5.0);});
+  ASSERT_TRUE(future);
+  EXPECT_FALSE(future->is_healthy);
+  EXPECT_EQ(future->status_message.rfind("FUTURE", 0), 0u) << future->status_message;
+}
+
+// When /clock stops, now() stops with it and the last transform would stay fresh for ever.
+TEST_F(TFAnomalyDetectorTest, StoppedClockIsUnhealthyUntilItRunsAgain)
+{
+  exec_.remove_node(detector_);
+  detector_ = std::make_shared<tf_explorer::TFAnomalyDetector>(
+    rclcpp::NodeOptions().parameter_overrides({{"use_sim_time", true}}));
+  exec_.add_node(detector_);
+  auto clock_pub = probe_->create_publisher<rosgraph_msgs::msg::Clock>("/clock", 10);
+  const auto is_ok = [](const TFDiagnostics & m) {return m.status_message == "OK";};
+  const auto run = [&]() {
+      rosgraph_msgs::msg::Clock clock;
+      clock.clock = probe_->now();
+      clock_pub->publish(clock);
+      broadcaster_->sendTransform(map_to_odom(0.0, clock.clock));
+    };
+  ASSERT_TRUE(wait_for(is_ok, run));
+
+  auto stopped = wait_for([](const TFDiagnostics & m) {return !m.is_healthy;});
+  ASSERT_TRUE(stopped) << "still healthy 10 s after the last /clock message";
+  EXPECT_EQ(stopped->status_message.rfind("CLOCK STOPPED", 0), 0u) << stopped->status_message;
+  EXPECT_DOUBLE_EQ(stopped->transform_age_seconds, -1.0);
+
+  EXPECT_TRUE(wait_for(is_ok, run));
+}
+
 // Parameters are read once at start-up, so a later `ros2 param set` must fail, not be ignored.
 TEST_F(TFAnomalyDetectorTest, ParametersCannotBeChangedLater)
 {
