@@ -4,6 +4,7 @@
 
 #include <limits>
 #include <memory>
+#include <stdexcept>
 #include <string>
 
 #include <nav2_costmap_2d/cost_values.hpp>
@@ -113,6 +114,46 @@ TEST(KeepoutLayer, ZoneIsValidRefusesNaN)
   const double nan = std::numeric_limits<double>::quiet_NaN();
   EXPECT_FALSE(tf_explorer::KeepoutLayer::zoneIsValid(nan, 1.0, 2.0, 2.0));
   EXPECT_FALSE(tf_explorer::KeepoutLayer::zoneIsValid(1.0, 1.0, 2.0, nan));
+}
+
+// Every layer widens the same window: the zone must be in it, and what another layer asked for must stay.
+TEST(KeepoutLayer, WidensTheUpdateWindowAndNeverShrinksIt)
+{
+  tf_explorer::KeepoutLayer layer;   // zone [1, 2] m
+  double min_x = 1.4, min_y = 1.5, max_x = 1.6, max_y = 1.7;
+  layer.updateBounds(0.0, 0.0, 0.0, &min_x, &min_y, &max_x, &max_y);
+  EXPECT_EQ(min_x, 1.0);
+  EXPECT_EQ(min_y, 1.0);
+  EXPECT_EQ(max_x, 2.0);
+  EXPECT_EQ(max_y, 2.0);
+  min_x = -3.0, min_y = -4.0, max_x = 5.0, max_y = 6.0;
+  layer.updateBounds(0.0, 0.0, 0.0, &min_x, &min_y, &max_x, &max_y);
+  EXPECT_EQ(min_x, -3.0);
+  EXPECT_EQ(min_y, -4.0);
+  EXPECT_EQ(max_x, 5.0);
+  EXPECT_EQ(max_y, 6.0);
+}
+
+TEST(KeepoutLayer, DisabledDrawsNothingAndABadZoneStopsTheStart)
+{
+  rclcpp::init(0, nullptr);
+  {
+    nav2_costmap_2d::LayeredCostmap layers("map", false, false);
+    auto off = std::make_shared<nav2_util::LifecycleNode>(
+      "keepout_off", "", rclcpp::NodeOptions().parameter_overrides({{"keepout.enabled", false}}));
+    tf_explorer::KeepoutLayer layer;
+    layer.initialize(&layers, "keepout", nullptr, off, nullptr);
+    Costmap2D grid(40, 40, 0.1, 0.0, 0.0, FREE_SPACE);
+    layer.updateCosts(grid, 0, 0, 40, 40);
+    EXPECT_EQ(grid.getCost(15, 15), FREE_SPACE);
+
+    auto bad = std::make_shared<nav2_util::LifecycleNode>(
+      "keepout_bad", "", rclcpp::NodeOptions().parameter_overrides({{"keepout.zone_min_x", 3.0}}));
+    tf_explorer::KeepoutLayer inverted;   // x from 3.0 to 2.0 m
+    EXPECT_THROW(
+      inverted.initialize(&layers, "keepout", nullptr, bad, nullptr), std::invalid_argument);
+  }
+  rclcpp::shutdown();
 }
 
 // The zone comes from the params file at start-up. A later `ros2 param set` must fail, not be

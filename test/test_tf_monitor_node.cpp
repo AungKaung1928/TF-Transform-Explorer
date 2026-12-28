@@ -32,7 +32,8 @@ TEST(TFMonitorNode, PoseHistoryKeepsTheOdometryFrame)
     nav_msgs::msg::Odometry odom;
     odom.header.frame_id = "odom";
     odom.pose.pose.position.x = 1.5;
-    odom.pose.pose.orientation.w = 1.0;
+    odom.pose.pose.orientation.z = 0.6;
+    odom.pose.pose.orientation.w = 0.8;
 
     const auto end = std::chrono::steady_clock::now() + 10s;
     while (!last && std::chrono::steady_clock::now() < end) {
@@ -44,6 +45,9 @@ TEST(TFMonitorNode, PoseHistoryKeepsTheOdometryFrame)
     EXPECT_EQ(last->header.frame_id, "odom");
     ASSERT_FALSE(last->poses.empty());
     EXPECT_DOUBLE_EQ(last->poses.back().position.x, 1.5);
+    EXPECT_DOUBLE_EQ(last->poses.back().orientation.z, 0.6);
+    EXPECT_DOUBLE_EQ(last->poses.back().orientation.w, 0.8);
+    EXPECT_LT((helper->now() - last->header.stamp).seconds(), 15.0);   // stamped when published
   }
   rclcpp::shutdown();
 }

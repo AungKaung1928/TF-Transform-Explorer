@@ -4,10 +4,12 @@
 
 #include <atomic>
 #include <chrono>
+#include <cmath>
 #include <memory>
 #include <thread>
 #include <vector>
 
+#include <geometry_msgs/msg/pose_stamped.hpp>
 #include <nav2_msgs/action/navigate_to_pose.hpp>
 #include <rclcpp/rclcpp.hpp>
 #include <rclcpp_action/rclcpp_action.hpp>
@@ -27,7 +29,8 @@ public:
   {
     server_ = rclcpp_action::create_server<NavigateToPose>(
       this, "navigate_to_pose",
-      [this](const rclcpp_action::GoalUUID &, std::shared_ptr<const NavigateToPose::Goal>) {
+      [this](const rclcpp_action::GoalUUID &, std::shared_ptr<const NavigateToPose::Goal> goal) {
+        poses.push_back(goal->pose);
         return ++goals <= reject_first_ ?
                rclcpp_action::GoalResponse::REJECT :
                rclcpp_action::GoalResponse::ACCEPT_AND_EXECUTE;
@@ -47,6 +50,7 @@ public:
   }
 
   std::atomic<int> goals{0};
+  std::vector<geometry_msgs::msg::PoseStamped> poses;   // read it only after spinning
 
 private:
   int reject_first_;
@@ -89,6 +93,19 @@ TEST_F(PatrolNodeTest, GoesOnAfterRejectedAndFinishedGoals)
   // goal 3 only if a finished goal is followed by the next one
   spin_until(exec, [&]() {return nav->goals >= 3;}, 20s);
   EXPECT_GE(nav->goals, 3);
+
+  // every goal is a pose in the map, inside the 2 x 2 m area, and a new one each time
+  ASSERT_GE(nav->poses.size(), 3u);
+  for (size_t i = 0; i < nav->poses.size(); ++i) {
+    const auto & p = nav->poses[i];
+    EXPECT_EQ(p.header.frame_id, "map");
+    EXPECT_LE(std::abs(p.pose.position.x), 1.0);
+    EXPECT_LE(std::abs(p.pose.position.y), 1.0);
+    EXPECT_EQ(p.pose.orientation.w, 1.0);
+    if (i > 0) {
+      EXPECT_NE(p.pose.position.x, nav->poses[i - 1].pose.position.x);
+    }
+  }
 }
 
 TEST_F(PatrolNodeTest, GoesOnWhenTheServerAppearsLate)

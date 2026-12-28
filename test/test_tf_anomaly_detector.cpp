@@ -4,6 +4,7 @@
 #include <gtest/gtest.h>
 
 #include <chrono>
+#include <cmath>
 #include <functional>
 #include <memory>
 #include <stdexcept>
@@ -35,7 +36,7 @@ protected:
     sub_ = probe_->create_subscription<TFDiagnostics>(
       "/tf_diagnostics", 30,
       [this](TFDiagnostics::SharedPtr msg) {
-        if (msg->parent_frame == "map" && msg->child_frame == "odom" && wanted_(*msg)) {
+        if (msg->parent_frame == "map" && msg->child_frame == child_ && wanted_(*msg)) {
           found_ = msg;
         }
       });
@@ -60,7 +61,7 @@ protected:
       map_to_odom(x, probe_->now() - rclcpp::Duration::from_seconds(age_s)));
   }
 
-  // Spins up to 10 s, calling `publish` each round, until a map -> odom report matches `wanted`.
+  // Spins up to 10 s, calling `publish` each round, until a map -> child_ report matches `wanted`.
   TFDiagnostics::SharedPtr wait_for(
     std::function<bool(const TFDiagnostics &)> wanted, std::function<void()> publish = []() {})
   {
@@ -81,6 +82,7 @@ protected:
   rclcpp::executors::SingleThreadedExecutor exec_;
   std::function<bool(const TFDiagnostics &)> wanted_ = [](const TFDiagnostics &) {return false;};
   TFDiagnostics::SharedPtr found_;
+  std::string child_{"odom"};
 };
 
 TEST_F(TFAnomalyDetectorTest, MissingTransformIsUnhealthy)
@@ -120,6 +122,90 @@ TEST_F(TFAnomalyDetectorTest, OldTransformIsStale)
   EXPECT_FALSE(stale->is_healthy);
   EXPECT_GT(stale->transform_age_seconds, 1.0);
   EXPECT_EQ(stale->status_message.rfind("STALE", 0), 0u) << stale->status_message;
+}
+
+// The jump is the distance to the previous position on all three axes, and only above 0.5 m a fault.
+TEST_F(TFAnomalyDetectorTest, SmallMovesAreHealthyAndAJumpCountsEveryAxis)
+{
+  const auto send = [this](double x, double y, double z) {
+      auto t = map_to_odom(x, probe_->now());
+      t.transform.translation.y = y;
+      t.transform.translation.z = z;
+      broadcaster_->sendTransform(t);
+    };
+  const auto moved = [](const TFDiagnostics & m) {return m.position_jump_meters > 0.01;};
+  ASSERT_TRUE(
+    wait_for(
+      [](const TFDiagnostics & m) {return m.status_message == "OK";},
+      [&]() {send(0.0, 0.0, 0.0);}));
+  for (const double x : {0.3, 0.6}) {   // 0.6 m from the start, but never more than 0.3 m at once
+    auto step = wait_for(moved, [&]() {send(x, 0.0, 0.0);});
+    ASSERT_TRUE(step);
+    EXPECT_NEAR(step->position_jump_meters, 0.3, 1e-9);
+    EXPECT_FALSE(step->jump_detected);
+    EXPECT_TRUE(step->is_healthy) << step->status_message;
+  }
+  auto jump = wait_for(moved, [&]() {send(0.6, 0.6, 0.8);});
+  ASSERT_TRUE(jump);
+  EXPECT_NEAR(jump->position_jump_meters, 1.0, 1e-9);
+  EXPECT_TRUE(jump->jump_detected);
+  // the report carries its time and the two limits
+  EXPECT_LT(std::abs((probe_->now() - jump->header.stamp).seconds()), 5.0);
+  EXPECT_DOUBLE_EQ(jump->max_allowed_age_seconds, 1.0);
+  EXPECT_DOUBLE_EQ(jump->max_allowed_jump_meters, 0.5);
+}
+
+// Each pair of frames is compared with its own last position: base_link 3 m from odom is no jump.
+TEST_F(TFAnomalyDetectorTest, PairsDoNotShareTheirLastPosition)
+{
+  const auto publish = [this]() {
+      auto far = map_to_odom(3.0, probe_->now());
+      far.header.frame_id = "odom";
+      far.child_frame_id = "base_link";
+      send_map_to_odom(0.0, 0.0);
+      broadcaster_->sendTransform(far);
+    };
+  const auto known = [](const TFDiagnostics & m) {return m.transform_age_seconds != -1.0;};
+  for (const char * child : {"odom", "base_link", "odom", "base_link"}) {
+    child_ = child;
+    auto d = wait_for(known, publish);
+    ASSERT_TRUE(d) << child;
+    EXPECT_TRUE(d->is_healthy) << child << ": " << d->status_message;
+  }
+}
+
+// The limit is 1.0 s on both sides, so 2 s is already too much.
+TEST_F(TFAnomalyDetectorTest, TwoSecondsOldOrAheadIsUnhealthy)
+{
+  auto stale = wait_for(
+    [](const TFDiagnostics & m) {return m.transform_age_seconds > 0.0;},
+    [this]() {send_map_to_odom(0.0, 2.0);});
+  ASSERT_TRUE(stale);
+  EXPECT_EQ(stale->status_message.rfind("STALE", 0), 0u) << stale->status_message;
+  auto future = wait_for(
+    [](const TFDiagnostics & m) {return m.transform_age_seconds < -1.1;},
+    [this]() {send_map_to_odom(0.0, -2.0);});
+  ASSERT_TRUE(future);
+  EXPECT_EQ(future->status_message.rfind("FUTURE", 0), 0u) << future->status_message;
+}
+
+// A chain is static only when every link is: here map -> odom is static, odom -> base_link is old.
+TEST_F(TFAnomalyDetectorTest, OneStaticLinkDoesNotHideAnOldOne)
+{
+  tf2_ros::StaticTransformBroadcaster static_broadcaster(probe_);
+  static_broadcaster.sendTransform(map_to_odom(0.0, probe_->now()));
+  child_ = "base_link";
+  auto d = wait_for(
+    [](const TFDiagnostics & m) {return m.status_message.rfind("MISSING", 0) != 0;},
+    [this]() {
+      auto old = map_to_odom(0.0, probe_->now() - rclcpp::Duration::from_seconds(5.0));
+      old.header.frame_id = "odom";
+      old.child_frame_id = "base_link";
+      broadcaster_->sendTransform(old);
+    });
+  ASSERT_TRUE(d);
+  EXPECT_FALSE(d->is_healthy);
+  EXPECT_EQ(d->status_message.rfind("STALE", 0), 0u) << d->status_message;
 }
 
 TEST_F(TFAnomalyDetectorTest, NonPositiveThresholdIsRefused)

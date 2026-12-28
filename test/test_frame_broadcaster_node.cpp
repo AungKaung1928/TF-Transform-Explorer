@@ -25,9 +25,14 @@ TEST(FrameBroadcasterNode, StaticMountAndRotatingSensor)
     rclcpp::executors::SingleThreadedExecutor exec;
     exec.add_node(broadcaster);
 
-    // spin until both transforms are known and the sensor has turned since the first look
+    // spin until both transforms are known and the sensor has turned for a second since the first look
+    const auto angle = [](const geometry_msgs::msg::TransformStamped & t) {
+        return 2.0 * std::atan2(t.transform.rotation.z, t.transform.rotation.w);
+      };
     bool have_first = false;
-    double first_z = 0.0;
+    double first_angle = 0.0;
+    rclcpp::Time first_stamp;
+    double turned_rad = 0.0, turned_s = 0.0;
     geometry_msgs::msg::TransformStamped mount, sensor;
     bool turned = false;
     const auto end = std::chrono::steady_clock::now() + 15s;
@@ -41,9 +46,12 @@ TEST(FrameBroadcasterNode, StaticMountAndRotatingSensor)
       }
       if (!have_first) {
         have_first = true;
-        first_z = sensor.transform.rotation.z;
+        first_angle = angle(sensor);
+        first_stamp = sensor.header.stamp;
       } else {
-        turned = std::abs(sensor.transform.rotation.z - first_z) > 1e-3;
+        turned_rad = angle(sensor) - first_angle;
+        turned_s = (rclcpp::Time(sensor.header.stamp) - first_stamp).seconds();
+        turned = turned_s > 1.0;
       }
     }
 
@@ -53,7 +61,8 @@ TEST(FrameBroadcasterNode, StaticMountAndRotatingSensor)
     EXPECT_DOUBLE_EQ(mount.transform.translation.z, 0.2);
     EXPECT_DOUBLE_EQ(mount.transform.rotation.w, 1.0);
 
-    EXPECT_TRUE(turned);
+    ASSERT_TRUE(turned);
+    EXPECT_NEAR(turned_rad / turned_s, 0.5, 0.15);   // rad/s, to the left: 0.05 rad every 0.1 s
     EXPECT_DOUBLE_EQ(sensor.transform.translation.z, 0.05);
     const auto & q = sensor.transform.rotation;
     EXPECT_DOUBLE_EQ(q.x, 0.0);
