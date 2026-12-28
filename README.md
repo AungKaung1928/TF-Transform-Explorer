@@ -6,7 +6,7 @@ ROS 2 Humble package for a TurtleBot3 Burger in Gazebo Harmonic: SLAM, Nav2 patr
 
 ## Measured (Gazebo Harmonic, 2026-09-05)
 
-Laptop: Ubuntu 22.04, ROS 2 Humble, gz-harmonic 8.15, Intel Iris Xe (no discrete GPU). Two runs of ~2 min each, all stages up, RTF ~1.
+Laptop: Ubuntu 22.04, ROS 2 Humble, gz-harmonic 8.15, Intel Iris Xe (no discrete GPU). Two runs of ~2 min each, all stages up, RTF ~1. Measured before the Nav2 acceleration limit was lowered from 2.5 to 1.0 m/s² (2026-12-28) to match the simulated base; not measured again since.
 
 | Signal | Value |
 |--------|-------|
@@ -20,11 +20,18 @@ Laptop: Ubuntu 22.04, ROS 2 Humble, gz-harmonic 8.15, Intel Iris Xe (no discrete
 
 ## Quick start
 
-Ubuntu 22.04, ROS 2 Humble, Gazebo Harmonic (`gz-harmonic` from the OSRF `gazebo-stable` apt repo; Gazebo Classic must not be installed alongside it, both ship `/usr/bin/gz`). No GPU needed.
+Ubuntu 22.04, [ROS 2 Humble](https://docs.ros.org/en/humble/Installation/Ubuntu-Install-Debs.html), Gazebo Harmonic (Gazebo Classic must not be installed alongside it, both ship `/usr/bin/gz`). No GPU needed.
 
 ```bash
+# first time only: the Gazebo package server, then the packages
+sudo apt install -y curl lsb-release gnupg
+sudo curl https://packages.osrfoundation.org/gazebo.gpg --output /usr/share/keyrings/pkgs-osrf-archive-keyring.gpg
+echo "deb [arch=$(dpkg --print-architecture) signed-by=/usr/share/keyrings/pkgs-osrf-archive-keyring.gpg] https://packages.osrfoundation.org/gazebo/ubuntu-stable $(lsb_release -cs) main" | sudo tee /etc/apt/sources.list.d/gazebo-stable.list > /dev/null
+sudo apt update
 sudo apt install -y gz-harmonic ros-humble-ros-gzharmonic ros-humble-turtlebot3-description \
-    ros-humble-xacro ros-humble-nav2-bringup ros-humble-slam-toolbox   # first time only
+    ros-humble-xacro ros-humble-nav2-bringup ros-humble-slam-toolbox
+
+source /opt/ros/humble/setup.bash
 mkdir -p ~/tf_explorer_ws/src && cd ~/tf_explorer_ws/src
 git clone https://github.com/AungKaung1928/TF-Transform-Explorer.git tf_explorer
 cd ~/tf_explorer_ws
@@ -45,13 +52,14 @@ colcon test --packages-select tf_explorer && colcon test-result --verbose
 
 CI runs the build and these gtests in a `ros:humble` container on every push:
 
-- KeepoutLayer: cost marking (partly off-map zone, zone fully off the map, update-window bounds); enabled through Nav2's own flag; stays current after a costmap clear
-- TF anomaly detector on live `/tf`: missing, fresh, 1 m jump and 5 s stale `map -> odom`
+- KeepoutLayer: cost marking (partly off-map zone, zone fully off the map, update-window bounds); enabled through Nav2's own flag; stays current after a costmap clear; reads its zone from parameters
+- TF anomaly detector on live `/tf`: missing, fresh, 1 m jump, 5 s stale, static and unstamped `map -> odom`; no `/clock` under `use_sim_time`
 - TF lab (`test_tf_lab_missing_link`): without `odom -> base_link`, `map -> odom` stays healthy and `map -> base_link` is MISSING; broadcasting it makes the chain healthy
 - Patrol node against a fake `navigate_to_pose` server: goes on after a rejected goal, a finished goal and a late server
 - TF monitor: `/pose_history` carries the odometry frame and keeps only the newest 100 poses
 - Wiggle recovery on `/cmd_vel`: alternates, ends on the last right turn, then stops
 - Frame broadcaster through a tf2 buffer: static mount offset, rotating sensor is a unit yaw that turns
+- Own parameters: a change after start-up is refused
 
 ## How it works
 

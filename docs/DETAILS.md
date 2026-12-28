@@ -17,14 +17,27 @@ Nodes, message, costmap plugin, parameters, recovery behaviours and troubleshoot
 
 **msg/TFDiagnostics.msg**
 ```
+std_msgs/Header header
 string parent_frame
 string child_frame
 bool is_healthy
 string status_message
 float64 transform_age_seconds
+float64 max_allowed_age_seconds
 float64 position_jump_meters
+float64 max_allowed_jump_meters
 bool jump_detected
 ```
+
+`status_message` starts with one of these:
+
+| Status | `is_healthy` | Meaning |
+|--------|--------------|---------|
+| `OK` | true | Fresh, no jump. A chain of only static transforms says `OK: static transform, no age` |
+| `STALE` | false | Older than `max_allowed_age_seconds`; also a `/tf` broadcaster that leaves the stamp at 0 |
+| `JUMP` | false | Moved more than `max_allowed_jump_meters` between two checks (2 Hz) |
+| `MISSING` | false | No such transform; `transform_age_seconds` is -1 |
+| `NO CLOCK` | false | `use_sim_time` is true but `/clock` has no message; `transform_age_seconds` is -1 |
 
 
 ## Nav2 Costmap Plugin
@@ -89,6 +102,8 @@ tf_explorer/
 
 ## Key Parameters to Modify
 
+The package's own nodes and the keepout layer read their ROS parameters once, at start-up: set them in a params file or with `--ros-args -p name:=value`. A later `ros2 param set` is refused.
+
 ### Patrol Node (`include/tf_explorer/patrol_node.hpp`)
 
 | Parameter | Line | Default | Description |
@@ -128,7 +143,8 @@ tf_explorer/
 | `max_vel_x` | controller_server | Max forward speed |
 | `max_vel_theta` | controller_server | Max rotation speed |
 | `inflation_radius` | inflation_layer | Safety buffer around obstacles |
-| `robot_radius` | behavior_server | Robot footprint for recovery |
+| `robot_radius` | local_costmap, global_costmap | Robot size for collision checks |
+| `acc_lim_x`, `max_accel` | controller_server, velocity_smoother | Forward acceleration limit; keep both at the base's `max_linear_acceleration` (URDF, 1.0 m/s²) |
 
 After modifying any C++ file, rebuild:
 ```bash
@@ -144,7 +160,7 @@ Nav2 automatically triggers when robot gets stuck:
 | Behavior | Action |
 |----------|--------|
 | **Spin** | Rotates 90° in place |
-| **Backup** | Reverses ~15cm |
+| **Backup** | Reverses 0.30 m |
 | **Wait** | Pauses 5 seconds |
 
 
