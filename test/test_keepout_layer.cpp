@@ -1,11 +1,16 @@
 // KeepoutLayer::updateCosts on a bare Costmap2D (no node needed: the layer's defaults are
-// zone x, y in [1.0, 2.0] m, enabled).
+// zone x, y in [1.0, 2.0] m, enabled). The last test starts the layer with a node.
 #include <gtest/gtest.h>
 
 #include <limits>
+#include <memory>
+#include <string>
 
 #include <nav2_costmap_2d/cost_values.hpp>
 #include <nav2_costmap_2d/costmap_2d.hpp>
+#include <nav2_costmap_2d/layered_costmap.hpp>
+#include <nav2_util/lifecycle_node.hpp>
+#include <rclcpp/rclcpp.hpp>
 
 #include "tf_explorer/keepout_layer.hpp"
 
@@ -85,4 +90,31 @@ TEST(KeepoutLayer, ZoneIsValidRefusesNaN)
   const double nan = std::numeric_limits<double>::quiet_NaN();
   EXPECT_FALSE(tf_explorer::KeepoutLayer::zoneIsValid(nan, 1.0, 2.0, 2.0));
   EXPECT_FALSE(tf_explorer::KeepoutLayer::zoneIsValid(1.0, 1.0, 2.0, nan));
+}
+
+// The zone comes from the params file at start-up. A later `ros2 param set` must fail, not be
+// ignored, and a second configure of the costmap must not declare the parameters twice.
+TEST(KeepoutLayer, ReadsItsParametersOnceAtStartUp)
+{
+  rclcpp::init(0, nullptr);
+  {
+    auto node = std::make_shared<nav2_util::LifecycleNode>(
+      "keepout_test", "", rclcpp::NodeOptions().parameter_overrides({{"keepout.zone_min_x", 1.5}}));
+    nav2_costmap_2d::LayeredCostmap layers("map", false, false);
+    tf_explorer::KeepoutLayer layer;
+    layer.initialize(&layers, "keepout", nullptr, node, nullptr);
+    EXPECT_NO_THROW(layer.initialize(&layers, "keepout", nullptr, node, nullptr));
+
+    Costmap2D grid(40, 40, 0.1, 0.0, 0.0, FREE_SPACE);
+    layer.updateCosts(grid, 0, 0, 40, 40);
+    EXPECT_EQ(grid.getCost(12, 12), FREE_SPACE);        // (1.25, 1.25) m, left of zone_min_x
+    EXPECT_EQ(grid.getCost(17, 12), LETHAL_OBSTACLE);   // (1.75, 1.25) m
+
+    EXPECT_FALSE(node->set_parameter(rclcpp::Parameter("keepout.enabled", false)).successful);
+    for (const char * name : {"zone_min_x", "zone_max_x", "zone_min_y", "zone_max_y"}) {
+      const auto later = rclcpp::Parameter(std::string("keepout.") + name, 9.0);
+      EXPECT_FALSE(node->set_parameter(later).successful) << name;
+    }
+  }
+  rclcpp::shutdown();
 }

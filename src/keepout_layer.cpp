@@ -2,6 +2,7 @@
 #include <pluginlib/class_list_macros.hpp>
 #include <nav2_costmap_2d/costmap_math.hpp>
 #include <stdexcept>
+#include <string>
 
 namespace tf_explorer
 {
@@ -10,21 +11,27 @@ void KeepoutLayer::onInitialize()
 {
   RCLCPP_INFO(logger_, "KeepoutLayer: Initializing...");
 
-  // Get parameters with defaults
-  declareParameter("enabled", rclcpp::ParameterValue(true));
-  declareParameter("zone_min_x", rclcpp::ParameterValue(1.0));
-  declareParameter("zone_max_x", rclcpp::ParameterValue(2.0));
-  declareParameter("zone_min_y", rclcpp::ParameterValue(1.0));
-  declareParameter("zone_max_y", rclcpp::ParameterValue(2.0));
-
   auto node = node_.lock();
-  if (node) {
-    node->get_parameter(name_ + ".enabled", enabled_);
-    node->get_parameter(name_ + ".zone_min_x", zone_min_x_);
-    node->get_parameter(name_ + ".zone_max_x", zone_max_x_);
-    node->get_parameter(name_ + ".zone_min_y", zone_min_y_);
-    node->get_parameter(name_ + ".zone_max_y", zone_max_y_);
+  if (!node) {
+    throw std::runtime_error("KeepoutLayer: the costmap node is gone");
   }
+  // Read once below: refuse a later `ros2 param set` instead of ignoring it.
+  rcl_interfaces::msg::ParameterDescriptor fixed;
+  fixed.read_only = true;
+  // The member initializers in the header are the defaults. Layer::declareParameter takes no
+  // descriptor, so declare on the node; a second configure finds the parameter already there.
+  const auto read = [&](const std::string & key, auto & value) {
+      const std::string full_name = name_ + "." + key;
+      if (!node->has_parameter(full_name)) {
+        node->declare_parameter(full_name, rclcpp::ParameterValue(value), fixed);
+      }
+      node->get_parameter(full_name, value);
+    };
+  read("enabled", enabled_);
+  read("zone_min_x", zone_min_x_);
+  read("zone_max_x", zone_max_x_);
+  read("zone_min_y", zone_min_y_);
+  read("zone_max_y", zone_max_y_);
 
   // Inverted, empty or NaN zone would mark nothing and hide the config mistake.
   if (!zoneIsValid(zone_min_x_, zone_min_y_, zone_max_x_, zone_max_y_)) {

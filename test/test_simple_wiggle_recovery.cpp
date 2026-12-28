@@ -25,6 +25,12 @@ TEST(SimpleWiggleRecovery, AlternatesEndsOnTheRightTurnAndStops)
       "/cmd_vel", 50,
       [&turns](geometry_msgs::msg::Twist::SharedPtr msg) {turns.push_back(msg->angular.z);});
     auto wiggle = std::make_shared<tf_explorer::SimpleWiggleRecovery>();
+    // read once at start-up: a later change must be refused, not ignored
+    for (const auto & later : {rclcpp::Parameter("wiggle_speed", 1.0),
+        rclcpp::Parameter("wiggle_duration", 1.0), rclcpp::Parameter("wiggle_count", 1)})
+    {
+      EXPECT_FALSE(wiggle->set_parameter(later).successful) << later.get_name();
+    }
 
     rclcpp::executors::SingleThreadedExecutor exec;
     exec.add_node(probe);

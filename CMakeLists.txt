@@ -15,6 +15,7 @@ find_package(rclcpp REQUIRED)
 find_package(rclcpp_action REQUIRED)
 find_package(tf2 REQUIRED)
 find_package(tf2_ros REQUIRED)
+find_package(tf2_msgs REQUIRED)
 find_package(tf2_geometry_msgs REQUIRED)
 find_package(geometry_msgs REQUIRED)
 find_package(nav_msgs REQUIRED)
@@ -43,6 +44,7 @@ set(NODE_DEPS
   rclcpp
   tf2
   tf2_ros
+  tf2_msgs
   tf2_geometry_msgs
   geometry_msgs
   nav_msgs
@@ -149,9 +151,11 @@ ament_export_libraries(keepout_layer)
 
 if(BUILD_TESTING)
   find_package(ament_cmake_gtest REQUIRED)
+  find_package(nav2_util REQUIRED)
+  find_package(rosgraph_msgs REQUIRED)
   ament_add_gtest(test_keepout_layer test/test_keepout_layer.cpp)
   target_link_libraries(test_keepout_layer keepout_layer)
-  ament_target_dependencies(test_keepout_layer rclcpp nav2_costmap_2d)
+  ament_target_dependencies(test_keepout_layer rclcpp nav2_costmap_2d nav2_util)
 
   # The node source is compiled into the test without its main(): gtest brings its own.
   ament_add_gtest(test_tf_monitor_node test/test_tf_monitor_node.cpp src/tf_monitor_node.cpp TIMEOUT 60)
@@ -163,7 +167,7 @@ if(BUILD_TESTING)
     test/test_tf_anomaly_detector.cpp src/tf_anomaly_detector.cpp TIMEOUT 120)
   target_compile_definitions(test_tf_anomaly_detector PRIVATE TF_EXPLORER_NO_MAIN)
   target_include_directories(test_tf_anomaly_detector PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/include)
-  ament_target_dependencies(test_tf_anomaly_detector ${NODE_DEPS})
+  ament_target_dependencies(test_tf_anomaly_detector ${NODE_DEPS} rosgraph_msgs)
   target_link_libraries(test_tf_anomaly_detector "${cpp_typesupport_target}")
 
   ament_add_gtest(test_tf_lab_missing_link

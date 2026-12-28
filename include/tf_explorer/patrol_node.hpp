@@ -21,8 +21,11 @@ public:
   explicit PatrolNode(const rclcpp::NodeOptions & options = rclcpp::NodeOptions())
   : Node("patrol_node", options)
   {
-    startup_delay_ = declare_parameter("startup_delay", 15.0);   // seconds, for Nav2 to activate
-    retry_delay_ = declare_parameter("retry_delay", 2.0);        // seconds between goals
+    // Read once below: refuse a later `ros2 param set` instead of ignoring it.
+    rcl_interfaces::msg::ParameterDescriptor fixed;
+    fixed.read_only = true;
+    startup_delay_ = declare_parameter("startup_delay", 15.0, fixed);   // s, for Nav2 to activate
+    retry_delay_ = declare_parameter("retry_delay", 2.0, fixed);        // s between goals
     client_ = rclcpp_action::create_client<NavigateToPose>(this, "navigate_to_pose");
 
     RCLCPP_INFO(get_logger(), "Patrol node started. Waiting %.1f seconds for Nav2...", startup_delay_);

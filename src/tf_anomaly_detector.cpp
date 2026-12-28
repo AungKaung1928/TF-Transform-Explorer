@@ -1,6 +1,7 @@
 #include "tf_explorer/tf_anomaly_detector.hpp"
 #include <cmath>
 #include <stdexcept>
+#include <tf2_ros/qos.hpp>
 
 namespace tf_explorer
 {
@@ -8,9 +9,11 @@ namespace tf_explorer
 TFAnomalyDetector::TFAnomalyDetector(const rclcpp::NodeOptions & options)
 : Node("tf_anomaly_detector", options)
 {
-  // Declare parameters
-  this->declare_parameter("max_transform_age", 1.0);
-  this->declare_parameter("max_position_jump", 0.5);
+  // Read once below: refuse a later `ros2 param set` instead of ignoring it.
+  rcl_interfaces::msg::ParameterDescriptor fixed;
+  fixed.read_only = true;
+  this->declare_parameter("max_transform_age", 1.0, fixed);
+  this->declare_parameter("max_position_jump", 0.5, fixed);
   
   max_transform_age_ = this->get_parameter("max_transform_age").as_double();
   max_position_jump_ = this->get_parameter("max_position_jump").as_double();
@@ -22,6 +25,14 @@ TFAnomalyDetector::TFAnomalyDetector(const rclcpp::NodeOptions & options)
   // Initialize TF
   tf_buffer_ = std::make_unique<tf2_ros::Buffer>(this->get_clock());
   tf_listener_ = std::make_shared<tf2_ros::TransformListener>(*tf_buffer_);
+  
+  static_sub_ = this->create_subscription<tf2_msgs::msg::TFMessage>(
+    "/tf_static", tf2_ros::StaticListenerQoS(),
+    [this](tf2_msgs::msg::TFMessage::ConstSharedPtr msg) {
+      for (const auto & t : msg->transforms) {
+        static_frames_.insert(t.child_frame_id);
+      }
+    });
   
   // Create publisher for our CUSTOM message
   diagnostics_pub_ = this->create_publisher<tf_explorer::msg::TFDiagnostics>(
@@ -45,6 +56,24 @@ void TFAnomalyDetector::check_transforms()
   check_single_transform("map", "base_link");
 }
 
+// tf2 gives stamp 0 for a static chain, but also for a /tf broadcaster that forgets the stamp.
+// Only the first has no age, so ask how each link was sent instead of testing for stamp 0.
+bool TFAnomalyDetector::is_static_chain(
+  const std::string & parent, const std::string & child) const
+{
+  std::string frame = child;
+  while (frame != parent) {
+    std::string up;
+    if (static_frames_.count(frame) == 0 ||
+      !tf_buffer_->_getParent(frame, tf2::TimePointZero, up))
+    {
+      return false;
+    }
+    frame = up;
+  }
+  return true;
+}
+
 void TFAnomalyDetector::check_single_transform(
   const std::string & parent, 
   const std::string & child)
@@ -56,14 +85,25 @@ void TFAnomalyDetector::check_single_transform(
   diag.max_allowed_age_seconds = max_transform_age_;
   diag.max_allowed_jump_meters = max_position_jump_;
   
+  // use_sim_time without a /clock message: now() stays 0 and every old transform looks fresh.
+  if (!this->get_clock()->started()) {
+    diag.is_healthy = false;
+    diag.status_message = "NO CLOCK: use_sim_time is true but /clock has no message";
+    diag.transform_age_seconds = -1.0;
+    RCLCPP_WARN_ONCE(this->get_logger(), "%s", diag.status_message.c_str());
+    diagnostics_pub_->publish(diag);
+    return;
+  }
+  
   std::string key = parent + "_" + child;
   
   try {
     // Lookup the transform
     auto transform = tf_buffer_->lookupTransform(parent, child, tf2::TimePointZero);
     
-    // Check 1: Transform age (staleness)
-    double age = (this->now() - transform.header.stamp).seconds();
+    // Check 1: Transform age (staleness); a static transform has none
+    const bool is_static = is_static_chain(parent, child);
+    double age = is_static ? 0.0 : (this->now() - transform.header.stamp).seconds();
     diag.transform_age_seconds = age;
     
     bool is_stale = (age > max_transform_age_);
@@ -103,7 +143,7 @@ void TFAnomalyDetector::check_single_transform(
       diag.status_message = "JUMP: Position jumped " + 
         std::to_string(diag.position_jump_meters) + "m";
     } else {
-      diag.status_message = "OK";
+      diag.status_message = is_static ? "OK: static transform, no age" : "OK";
     }
     
   } catch (const tf2::TransformException & ex) {

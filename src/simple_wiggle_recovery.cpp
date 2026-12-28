@@ -7,10 +7,12 @@ namespace tf_explorer
 SimpleWiggleRecovery::SimpleWiggleRecovery(const rclcpp::NodeOptions & options)
 : Node("simple_wiggle_recovery", options)
 {
-  // Declare parameters
-  this->declare_parameter("wiggle_speed", 0.5);
-  this->declare_parameter("wiggle_duration", 0.5);
-  this->declare_parameter("wiggle_count", 3);
+  // Read once below: refuse a later `ros2 param set` instead of ignoring it.
+  rcl_interfaces::msg::ParameterDescriptor fixed;
+  fixed.read_only = true;
+  this->declare_parameter("wiggle_speed", 0.5, fixed);
+  this->declare_parameter("wiggle_duration", 0.5, fixed);
+  this->declare_parameter("wiggle_count", 3, fixed);
 
   wiggle_speed_ = this->get_parameter("wiggle_speed").as_double();
   wiggle_duration_ = this->get_parameter("wiggle_duration").as_double();

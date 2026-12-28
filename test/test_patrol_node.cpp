@@ -103,3 +103,12 @@ TEST_F(PatrolNodeTest, GoesOnWhenTheServerAppearsLate)
   spin_until(exec, [&]() {return nav->goals >= 1;}, 20s);
   EXPECT_GE(nav->goals, 1);
 }
+
+// Parameters are read once at start-up, so a later `ros2 param set` must fail, not be ignored.
+TEST_F(PatrolNodeTest, ParametersCannotBeChangedLater)
+{
+  auto patrol = fast_patrol();
+  for (const char * name : {"startup_delay", "retry_delay"}) {
+    EXPECT_FALSE(patrol->set_parameter(rclcpp::Parameter(name, 5.0)).successful) << name;
+  }
+}

@@ -1,10 +1,14 @@
 #ifndef TF_EXPLORER__TF_ANOMALY_DETECTOR_HPP_
 #define TF_EXPLORER__TF_ANOMALY_DETECTOR_HPP_
 
+#include <set>
+#include <string>
+
 #include <rclcpp/rclcpp.hpp>
 #include <tf2_ros/buffer.h>
 #include <tf2_ros/transform_listener.h>
 #include <geometry_msgs/msg/transform_stamped.hpp>
+#include <tf2_msgs/msg/tf_message.hpp>
 #include "tf_explorer/msg/tf_diagnostics.hpp"
 
 namespace tf_explorer
@@ -15,6 +19,7 @@ namespace tf_explorer
  * 1. Stale transforms (too old)
  * 2. Position jumps (sudden large movements)
  * 3. Missing frames (transform lookup failures)
+ * 4. No running clock (use_sim_time without /clock)
  * 
  * This demonstrates CUSTOM NODE + CUSTOM MESSAGE creation
  */
@@ -26,10 +31,15 @@ public:
 private:
   void check_transforms();
   void check_single_transform(const std::string & parent, const std::string & child);
+  bool is_static_chain(const std::string & parent, const std::string & child) const;
   
   // TF infrastructure
   std::unique_ptr<tf2_ros::Buffer> tf_buffer_;
   std::shared_ptr<tf2_ros::TransformListener> tf_listener_;
+  
+  // Child frames seen on /tf_static
+  rclcpp::Subscription<tf2_msgs::msg::TFMessage>::SharedPtr static_sub_;
+  std::set<std::string> static_frames_;
   
   // Timer for periodic checks
   rclcpp::TimerBase::SharedPtr timer_;

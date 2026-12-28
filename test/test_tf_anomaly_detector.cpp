@@ -1,5 +1,6 @@
 // TFAnomalyDetector on real /tf traffic: what it reports on /tf_diagnostics for a missing,
-// a fresh, a jumping and a stale map -> odom transform (defaults: max age 1.0 s, max jump 0.5 m).
+// a fresh, a jumping, a stale and a static map -> odom transform, and without a running /clock
+// (defaults: max age 1.0 s, max jump 0.5 m).
 #include <gtest/gtest.h>
 
 #include <chrono>
@@ -10,6 +11,8 @@
 
 #include <geometry_msgs/msg/transform_stamped.hpp>
 #include <rclcpp/rclcpp.hpp>
+#include <rosgraph_msgs/msg/clock.hpp>
+#include <tf2_ros/static_transform_broadcaster.h>
 #include <tf2_ros/transform_broadcaster.h>
 
 #include "tf_explorer/msg/tf_diagnostics.hpp"
@@ -40,15 +43,21 @@ protected:
     exec_.add_node(probe_);
   }
 
-  void send_map_to_odom(double x, double age_s)
+  static geometry_msgs::msg::TransformStamped map_to_odom(double x, const rclcpp::Time & stamp)
   {
     geometry_msgs::msg::TransformStamped t;
-    t.header.stamp = probe_->now() - rclcpp::Duration::from_seconds(age_s);
+    t.header.stamp = stamp;
     t.header.frame_id = "map";
     t.child_frame_id = "odom";
     t.transform.translation.x = x;
     t.transform.rotation.w = 1.0;
-    broadcaster_->sendTransform(t);
+    return t;
+  }
+
+  void send_map_to_odom(double x, double age_s)
+  {
+    broadcaster_->sendTransform(
+      map_to_odom(x, probe_->now() - rclcpp::Duration::from_seconds(age_s)));
   }
 
   // Spins up to 10 s, calling `publish` each round, until a map -> odom report matches `wanted`.
@@ -119,5 +128,66 @@ TEST_F(TFAnomalyDetectorTest, NonPositiveThresholdIsRefused)
     rclcpp::NodeOptions opts;
     opts.parameter_overrides({rclcpp::Parameter(name, 0.0)});
     EXPECT_THROW(tf_explorer::TFAnomalyDetector{opts}, std::invalid_argument) << name;
+  }
+}
+
+// tf2 returns stamp 0 for a chain of static transforms: its age is not a fault.
+TEST_F(TFAnomalyDetectorTest, StaticTransformIsHealthy)
+{
+  tf2_ros::StaticTransformBroadcaster static_broadcaster(probe_);
+  static_broadcaster.sendTransform(map_to_odom(0.0, probe_->now()));
+  auto d = wait_for(
+    [](const TFDiagnostics & m) {return m.status_message.rfind("MISSING", 0) != 0;});
+  ASSERT_TRUE(d);
+  EXPECT_TRUE(d->is_healthy) << d->status_message;
+  EXPECT_EQ(d->status_message.rfind("OK: static", 0), 0u) << d->status_message;
+  EXPECT_DOUBLE_EQ(d->transform_age_seconds, 0.0);
+}
+
+// A broadcaster on /tf that forgets the stamp also gives stamp 0, but that is a real fault.
+TEST_F(TFAnomalyDetectorTest, UnstampedDynamicTransformIsStale)
+{
+  auto d = wait_for(
+    [](const TFDiagnostics & m) {return m.status_message.rfind("MISSING", 0) != 0;},
+    [this]() {broadcaster_->sendTransform(map_to_odom(0.0, rclcpp::Time(0)));});
+  ASSERT_TRUE(d);
+  EXPECT_FALSE(d->is_healthy);
+  EXPECT_EQ(d->status_message.rfind("STALE", 0), 0u) << d->status_message;
+}
+
+// use_sim_time without a /clock message: now() stays 0 and no age can be computed.
+TEST_F(TFAnomalyDetectorTest, NoClockIsUnhealthyUntilTheClockRuns)
+{
+  exec_.remove_node(detector_);
+  detector_ = std::make_shared<tf_explorer::TFAnomalyDetector>(
+    rclcpp::NodeOptions().parameter_overrides({{"use_sim_time", true}}));
+  exec_.add_node(detector_);
+
+  auto d = wait_for(
+    [](const TFDiagnostics & m) {return m.status_message.rfind("MISSING", 0) != 0;},
+    [this]() {send_map_to_odom(0.0, 0.0);});
+  ASSERT_TRUE(d);
+  EXPECT_FALSE(d->is_healthy);
+  EXPECT_EQ(d->status_message.rfind("NO CLOCK", 0), 0u) << d->status_message;
+  EXPECT_DOUBLE_EQ(d->transform_age_seconds, -1.0);
+
+  auto clock_pub = probe_->create_publisher<rosgraph_msgs::msg::Clock>("/clock", 10);
+  rosgraph_msgs::msg::Clock clock;
+  clock.clock = probe_->now();
+  auto ok = wait_for(
+    [](const TFDiagnostics & m) {return m.status_message == "OK";},
+    [&]() {
+      clock_pub->publish(clock);
+      broadcaster_->sendTransform(map_to_odom(0.0, clock.clock));
+    });
+  ASSERT_TRUE(ok);
+  EXPECT_TRUE(ok->is_healthy);
+}
+
+// Parameters are read once at start-up, so a later `ros2 param set` must fail, not be ignored.
+TEST_F(TFAnomalyDetectorTest, ParametersCannotBeChangedLater)
+{
+  for (const char * name : {"max_transform_age", "max_position_jump"}) {
+    EXPECT_FALSE(detector_->set_parameter(rclcpp::Parameter(name, 3.0)).successful) << name;
   }
 }
