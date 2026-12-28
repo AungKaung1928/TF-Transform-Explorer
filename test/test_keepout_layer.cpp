@@ -62,13 +62,36 @@ TEST(KeepoutLayer, EnabledByDefaultThroughTheBaseFlag)
   EXPECT_TRUE(layer.isEnabled());
 }
 
-// Nav2's clear_entirely service calls reset() on every layer; the planner and controller
-// then wait for isCurrent(). A parameter-only layer must stay current.
-TEST(KeepoutLayer, StaysCurrentAfterReset)
+// The planner and the controller wait for isCurrent(). The grid has no zone after start-up, after a
+// resize (a new SLAM map) and after Nav2's clear_entirely service, until the next update draws it.
+// That update must always end the wait, also for a zone that is off the map.
+TEST(KeepoutLayer, IsCurrentOnlyWhileItsZoneIsInTheGrid)
 {
-  tf_explorer::KeepoutLayer layer;
-  layer.reset();
-  EXPECT_TRUE(layer.isCurrent());
+  rclcpp::init(0, nullptr);
+  {
+    auto node = std::make_shared<nav2_util::LifecycleNode>("keepout_test");
+    nav2_costmap_2d::LayeredCostmap layers("map", false, false);
+    auto layer = std::make_shared<tf_explorer::KeepoutLayer>();
+    layer->initialize(&layers, "keepout", nullptr, node, nullptr);
+    layers.addPlugin(layer);
+    EXPECT_FALSE(layers.isCurrent()) << "start-up";
+
+    layers.resizeMap(40, 40, 0.1, 0.0, 0.0);        // [0, 4.0) m, zone inside
+    layers.updateMap(0.5, 0.5, 0.0);
+    EXPECT_TRUE(layers.isCurrent());
+    EXPECT_EQ(layers.getCostmap()->getCost(15, 15), LETHAL_OBSTACLE);
+
+    layers.resizeMap(20, 20, 0.1, 3.0, 3.0);        // [3.0, 5.0) m, zone off the map
+    EXPECT_FALSE(layers.isCurrent()) << "resize";
+    layers.updateMap(3.5, 3.5, 0.0);
+    EXPECT_TRUE(layers.isCurrent()) << "a zone off the map must not block the planner";
+
+    layer->reset();
+    EXPECT_FALSE(layers.isCurrent()) << "clear_entirely";
+    layers.updateMap(3.5, 3.5, 0.0);
+    EXPECT_TRUE(layers.isCurrent());
+  }
+  rclcpp::shutdown();
 }
 
 // onInitialize refuses a zone that would mark nothing (zoneIsValid false -> invalid_argument).

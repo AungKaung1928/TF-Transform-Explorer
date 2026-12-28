@@ -43,7 +43,7 @@ void KeepoutLayer::onInitialize()
     "KeepoutLayer: zone=[%.1f,%.1f]->[%.1f,%.1f], enabled=%d",
     zone_min_x_, zone_min_y_, zone_max_x_, zone_max_y_, enabled_);
 
-  current_ = true;
+  current_ = false;   // until updateCosts() has drawn the zone
 }
 
 void KeepoutLayer::updateBounds(
@@ -67,6 +67,9 @@ void KeepoutLayer::updateCosts(
   if (!enabled_) {
     return;
   }
+  // Set before the early return below: a zone off the map must not block the planner. Nobody
+  // plans in between, the costmap is locked during the update.
+  current_ = true;
 
   // Clip the zone to the map: a zone that only partly overlaps (e.g. a rolling local
   // costmap) must still be drawn, so do not drop it when a corner is off the map.

@@ -39,10 +39,10 @@ public:
     nav2_costmap_2d::Costmap2D & master_grid,
     int min_i, int min_j, int max_i, int max_j) override;
 
-  // The zone comes from parameters, not sensor data, so there is nothing to wait for: stay
-  // current. Nav2's clear_entirely service resets every layer and the planner and controller
-  // wait on isCurrent(); false here would block them for good.
-  void reset() override {current_ = true;}
+  // A resize and Nav2's clear_entirely service both wipe the grid, and the zone is only back after
+  // the next updateCosts(). Not current until then, so the planner and controller wait for it.
+  void matchSize() override {current_ = false;}
+  void reset() override {current_ = false;}
 
   bool isClearable() override { return false; }
 
