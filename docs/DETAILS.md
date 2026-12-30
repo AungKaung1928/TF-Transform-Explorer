@@ -201,6 +201,9 @@ pkill -9 -f joint_state_publisher
 ```
 A stray `joint_state_publisher` (another project's launch left running on the same `ROS_DOMAIN_ID`) re-publishes the wheel joints with wall-clock stamps while the sim runs on sim time. `robot_state_publisher` forwards them, so tf2 reports "extrapolation into the past" for the wheel frames. After killing it press **Reset** (bottom left of RViz) or restart RViz: its tf buffer keeps the bad stamps until then. A clean start shows no RViz error (checked at 16, 24, 34 and 50 s after launch).
 
+**`tf_monitor_node` prints up to 4 `TF ...` warnings every 2 s after the start:**
+Normal until Gazebo and SLAM publish their transforms. If one stays after that, its line names the missing transform.
+
 **No `/camera/depth/points` log lines from `tf_monitor_node`:**
 Expected. The Burger model has no depth camera; the subscription stays idle. Add an RGB-D sensor to the xacro and a `sensor_msgs/PointCloud2` entry to `config/gz_bridge.yaml` if you want it.
 
