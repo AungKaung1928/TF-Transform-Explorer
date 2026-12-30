@@ -192,6 +192,10 @@ if(BUILD_TESTING)
   ament_add_gtest(test_patrol_node test/test_patrol_node.cpp TIMEOUT 120)
   target_include_directories(test_patrol_node PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/include)
   ament_target_dependencies(test_patrol_node rclcpp rclcpp_action nav2_msgs geometry_msgs)
+
+  # Starts the four launch-file nodes and checks each exits with code 0 on SIGINT.
+  find_package(launch_testing_ament_cmake REQUIRED)
+  add_launch_test(test/test_clean_exit.launch.py TIMEOUT 60)
 endif()
 
 ament_package()

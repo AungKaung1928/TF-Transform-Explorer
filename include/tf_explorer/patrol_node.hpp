@@ -49,12 +49,29 @@ public:
         RCLCPP_INFO(get_logger(), "Starting patrol!");
         send_next_goal();
       });
+
+    // Created once and only reset() later: creating a timer on a shut-down context throws.
+    goal_timer_ = create_wall_timer(
+      std::chrono::duration<double>(retry_delay_),
+      [this]() {
+        goal_timer_->cancel();
+        send_next_goal();
+      });
+    goal_timer_->cancel();
   }
 
 private:
+  // False once Ctrl+C or rclcpp::shutdown() has ended this node's context.
+  bool running() {return rclcpp::ok(get_node_base_interface()->get_context());}
+
   void send_next_goal()
   {
-    if (!client_->wait_for_action_server(std::chrono::seconds(5))) {
+    if (!running()) {
+      return;
+    }
+    // Not the blocking wait_for_action_server(): this runs inside a timer callback, and a
+    // blocked callback keeps the executor from handling anything else, shutdown included.
+    if (!client_->action_server_is_ready()) {
       RCLCPP_ERROR(get_logger(), "Nav2 action server not available, retrying...");
       schedule_next_goal();
       return;
@@ -110,12 +127,10 @@ private:
 
   void schedule_next_goal()
   {
-    goal_timer_ = create_wall_timer(
-      std::chrono::duration<double>(retry_delay_),
-      [this]() {
-        goal_timer_->cancel();
-        send_next_goal();
-      });
+    if (!running()) {
+      return;
+    }
+    goal_timer_->reset();   // fires once, retry_delay from now
   }
 
   double startup_delay_;
