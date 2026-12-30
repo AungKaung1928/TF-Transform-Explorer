@@ -1,6 +1,8 @@
 #ifndef TF_EXPLORER__SIMPLE_WIGGLE_RECOVERY_HPP_
 #define TF_EXPLORER__SIMPLE_WIGGLE_RECOVERY_HPP_
 
+#include <mutex>
+
 #include <rclcpp/rclcpp.hpp>
 #include <geometry_msgs/msg/twist.hpp>
 
@@ -20,9 +22,11 @@ class SimpleWiggleRecovery : public rclcpp::Node
 {
 public:
   explicit SimpleWiggleRecovery(const rclcpp::NodeOptions & options = rclcpp::NodeOptions());
+  ~SimpleWiggleRecovery() override;
 
 private:
   void timer_callback();
+  void stop_robot();
 
   // Publishers
   rclcpp::Publisher<geometry_msgs::msg::Twist>::SharedPtr vel_pub_;
@@ -38,6 +42,8 @@ private:
   bool wiggle_left_{true};
   rclcpp::Time wiggle_start_time_;
   bool is_wiggling_{false};
+  std::mutex mutex_;   // the shutdown callback runs in the signal handler's thread
+  rclcpp::PreShutdownCallbackHandle shutdown_handle_;
 };
 
 }  // namespace tf_explorer

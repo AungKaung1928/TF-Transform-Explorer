@@ -34,13 +34,36 @@ SimpleWiggleRecovery::SimpleWiggleRecovery(const rclcpp::NodeOptions & options)
   is_wiggling_ = true;
   wiggle_start_time_ = this->now();
 
+  // Ctrl+C during a turn: a base that keeps its last command would turn for ever. Before the
+  // shutdown, because nothing can be published after it.
+  shutdown_handle_ = this->get_node_base_interface()->get_context()->add_pre_shutdown_callback(
+    [this]() {
+      std::lock_guard<std::mutex> lock(mutex_);
+      if (is_wiggling_) {
+        stop_robot();
+        vel_pub_->wait_for_all_acked(std::chrono::milliseconds(500));
+      }
+    });
+
   RCLCPP_INFO(this->get_logger(),
     "Wiggle Recovery started: speed=%.2f, duration=%.2f, count=%d",
     wiggle_speed_, wiggle_duration_, wiggle_count_);
 }
 
+SimpleWiggleRecovery::~SimpleWiggleRecovery()
+{
+  this->get_node_base_interface()->get_context()->remove_pre_shutdown_callback(shutdown_handle_);
+}
+
+void SimpleWiggleRecovery::stop_robot()
+{
+  vel_pub_->publish(geometry_msgs::msg::Twist());
+  is_wiggling_ = false;
+}
+
 void SimpleWiggleRecovery::timer_callback()
 {
+  std::lock_guard<std::mutex> lock(mutex_);
   if (!is_wiggling_) {
     return;
   }
@@ -57,12 +80,7 @@ void SimpleWiggleRecovery::timer_callback()
   // All wiggles done: checked after the switch, so no command goes out in a direction past the last one
   if (current_wiggle_ >= wiggle_count_ * 2) {
     RCLCPP_INFO(this->get_logger(), "Wiggle Recovery complete!");
-
-    // Stop robot
-    geometry_msgs::msg::Twist stop_cmd;
-    vel_pub_->publish(stop_cmd);
-
-    is_wiggling_ = false;
+    stop_robot();
     return;
   }
 

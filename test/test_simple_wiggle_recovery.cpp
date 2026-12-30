@@ -63,6 +63,44 @@ TEST(SimpleWiggleRecovery, AlternatesEndsOnTheRightTurnAndStops)
   rclcpp::shutdown();
 }
 
+// Ctrl+C in the middle of a turn: a base that keeps its last command would turn for ever.
+TEST(SimpleWiggleRecovery, StopsTheRobotWhenInterrupted)
+{
+  rclcpp::init(0, nullptr);
+  auto probe_context = std::make_shared<rclcpp::Context>();   // the probe outlives the shutdown
+  probe_context->init(0, nullptr);
+  auto probe = std::make_shared<rclcpp::Node>(
+    "cmd_vel_probe", rclcpp::NodeOptions().context(probe_context));
+  std::vector<double> turns;
+  auto sub = probe->create_subscription<geometry_msgs::msg::Twist>(
+    "/cmd_vel", 50,
+    [&turns](geometry_msgs::msg::Twist::SharedPtr msg) {turns.push_back(msg->angular.z);});
+  rclcpp::ExecutorOptions probe_options;
+  probe_options.context = probe_context;
+  rclcpp::executors::SingleThreadedExecutor probe_exec(probe_options);
+  probe_exec.add_node(probe);
+  {
+    auto wiggle = std::make_shared<tf_explorer::SimpleWiggleRecovery>();
+    rclcpp::executors::SingleThreadedExecutor exec;
+    exec.add_node(wiggle);
+    const auto end = std::chrono::steady_clock::now() + 10s;
+    while (turns.empty() && std::chrono::steady_clock::now() < end) {
+      exec.spin_once(20ms);
+      probe_exec.spin_some();
+    }
+    ASSERT_FALSE(turns.empty());
+    ASSERT_NE(turns.back(), 0.0);
+
+    rclcpp::shutdown();   // what the Ctrl+C handler calls
+  }
+  const auto end = std::chrono::steady_clock::now() + 2s;
+  while (turns.back() != 0.0 && std::chrono::steady_clock::now() < end) {
+    probe_exec.spin_once(20ms);
+  }
+  EXPECT_EQ(turns.back(), 0.0) << "the last command is still a turn";
+  probe_context->shutdown("test done");
+}
+
 TEST(SimpleWiggleRecovery, NonPositiveParametersAreRefused)
 {
   rclcpp::init(0, nullptr);
