@@ -116,6 +116,7 @@ The package's own nodes and the keepout layer read their ROS parameters once, at
 | Goal range X | `dis_x(-1.0, 1.0)` | -1.0 to 1.0 | Random X coordinate range |
 | Goal range Y | `dis_y(-1.0, 1.0)` | -1.0 to 1.0 | Random Y coordinate range |
 | Goal delay | ROS parameter `retry_delay` | 2s | Pause between goals, and before a retry after a rejected goal or a missing Nav2 server (unit tests: `test/test_patrol_node.cpp`) |
+| Goal time limit | ROS parameter `goal_timeout` | 120s | Without a result after this time the patrol sends the next goal, for example after Nav2 died and was started again. Wall-clock time, so a slow simulation needs a larger value. If Nav2 is still working on the old goal, the new one replaces it; no cancel is sent |
 
 ### TF Anomaly Detector (`src/tf_anomaly_detector.cpp`)
 

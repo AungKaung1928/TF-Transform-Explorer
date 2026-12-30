@@ -1,5 +1,5 @@
 // PatrolNode against a fake NavigateToPose server: the patrol must go on after a rejected
-// goal, after a finished goal, and when the server only appears later.
+// goal, after a finished goal, when the server only appears later, and when it dies during a goal.
 #include <gtest/gtest.h>
 
 #include <atomic>
@@ -58,6 +58,28 @@ private:
   rclcpp_action::Server<NavigateToPose>::SharedPtr server_;
 };
 
+// Accepts every goal and never answers, like a Nav2 that dies while the robot drives.
+class SilentNav : public rclcpp::Node
+{
+public:
+  SilentNav()
+  : Node("silent_nav")
+  {
+    server_ = rclcpp_action::create_server<NavigateToPose>(
+      this, "navigate_to_pose",
+      [](const rclcpp_action::GoalUUID &, std::shared_ptr<const NavigateToPose::Goal>) {
+        return rclcpp_action::GoalResponse::ACCEPT_AND_EXECUTE;
+      },
+      [](std::shared_ptr<GoalHandle>) {return rclcpp_action::CancelResponse::REJECT;},
+      [this](std::shared_ptr<GoalHandle> handle) {accepted.push_back(handle);});
+  }
+
+  std::vector<std::shared_ptr<GoalHandle>> accepted;   // destroyed after server_, so no result is sent
+
+private:
+  rclcpp_action::Server<NavigateToPose>::SharedPtr server_;
+};
+
 class PatrolNodeTest : public ::testing::Test
 {
 protected:
@@ -68,7 +90,7 @@ protected:
   {
     return std::make_shared<tf_explorer::PatrolNode>(
       rclcpp::NodeOptions().parameter_overrides(
-        {{"startup_delay", 0.1}, {"retry_delay", 0.1}}));
+        {{"startup_delay", 0.1}, {"retry_delay", 0.1}, {"goal_timeout", 2.0}}));
   }
 
   template<typename Done>
@@ -121,11 +143,31 @@ TEST_F(PatrolNodeTest, GoesOnWhenTheServerAppearsLate)
   EXPECT_GE(nav->goals, 1);
 }
 
+TEST_F(PatrolNodeTest, GoesOnWhenTheServerDiesDuringAGoal)
+{
+  auto patrol = fast_patrol();
+  rclcpp::executors::SingleThreadedExecutor exec;
+  exec.add_node(patrol);
+
+  auto silent = std::make_shared<SilentNav>();
+  exec.add_node(silent);
+  spin_until(exec, [&]() {return !silent->accepted.empty();}, 20s);
+  ASSERT_FALSE(silent->accepted.empty());
+  spin_until(exec, []() {return false;}, 1s);   // the patrol has its goal accepted
+  exec.remove_node(silent);
+  silent.reset();
+
+  auto nav = std::make_shared<FakeNav>(0);   // Nav2 is started again
+  exec.add_node(nav);
+  spin_until(exec, [&]() {return nav->goals >= 2;}, 20s);
+  EXPECT_GE(nav->goals, 2);
+}
+
 // Parameters are read once at start-up, so a later `ros2 param set` must fail, not be ignored.
 TEST_F(PatrolNodeTest, ParametersCannotBeChangedLater)
 {
   auto patrol = fast_patrol();
-  for (const char * name : {"startup_delay", "retry_delay"}) {
+  for (const char * name : {"startup_delay", "retry_delay", "goal_timeout"}) {
     EXPECT_FALSE(patrol->set_parameter(rclcpp::Parameter(name, 5.0)).successful) << name;
   }
 }

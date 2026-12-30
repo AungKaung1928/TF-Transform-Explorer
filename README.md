@@ -55,7 +55,7 @@ CI runs the build and these gtests in a `ros:humble` container on every push:
 - KeepoutLayer: cost marking (partly off-map zone, zone fully off the map, update-window bounds); enabled through Nav2's own flag; planner and controller wait until the zone is drawn after start-up, a map resize or a costmap clear; reads its zone from parameters
 - TF anomaly detector on live `/tf`: missing, fresh, 1 m jump, 5 s stale, 5 s in the future, static and unstamped `map -> odom`; no `/clock` under `use_sim_time`, and a `/clock` that stops
 - TF lab (`test_tf_lab_missing_link`): without `odom -> base_link`, `map -> odom` stays healthy and `map -> base_link` is MISSING; broadcasting it makes the chain healthy
-- Patrol node against a fake `navigate_to_pose` server: goes on after a rejected goal, a finished goal and a late server
+- Patrol node against a fake `navigate_to_pose` server: goes on after a rejected goal, a finished goal, a late server and a server that dies during a goal
 - TF monitor: `/pose_history` carries the odometry frame and keeps only the newest 100 poses
 - Log of both TF nodes: every missing transform is named, not only the first one
 - Wiggle recovery on `/cmd_vel`: alternates, ends on the last right turn, then stops
