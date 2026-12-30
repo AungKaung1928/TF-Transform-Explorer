@@ -37,10 +37,16 @@ git clone https://github.com/AungKaung1928/TF-Transform-Explorer.git tf_explorer
 cd ~/tf_explorer_ws
 colcon build --symlink-install --packages-select tf_explorer
 source install/setup.bash
-ros2 launch tf_explorer tf_explorer.launch.py
-# Gazebo + RViz open; the robot starts patrolling about 24 s after launch
-# (spawn 3 s, SLAM 8 s, own nodes 9 s, Nav2 10 s, RViz 12 s; patrol_node then waits startup_delay 15 s).
+ros2 launch tf_explorer tf_explorer.launch.py                          # Gazebo window + RViz
+ros2 launch tf_explorer tf_explorer.launch.py rviz:=false              # Gazebo window only
+ros2 launch tf_explorer tf_explorer.launch.py gui:=false               # RViz only, Gazebo runs without a window
+ros2 launch tf_explorer tf_explorer.launch.py gui:=false rviz:=false   # no windows
+# Start-up schedule: spawn 3 s, SLAM 8 s, own nodes 9 s, Nav2 nodes 10 s, RViz 12 s,
+# Nav2 start request 16 s (10 s + nav2_activate_delay 6 s). patrol_node asks for its first
+# goal at 24 s (9 s + startup_delay 15 s) and retries every 2 s until Nav2 is active.
 ```
+
+`gui:=false` starts the Gazebo server only (`-s`): the robot, physics and lidar still run. On a laptop without a graphics card the Gazebo window is the largest load (124 % of one CPU thread against 27 % for RViz, 2026-12-30), so this is the lighter way to watch the robot in RViz.
 
 Before relaunching, `pkill -9 -f "gz sim"`: two `gz sim` servers on one bus corrupt `/clock`, `/odom` and `/tf`.
 

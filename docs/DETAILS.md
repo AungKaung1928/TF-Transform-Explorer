@@ -195,6 +195,16 @@ pkill -9 -f "gz sim"
 ```
 A stray `gz sim` server from a previous run shares the gz-transport bus with the new one and corrupts `/clock`, `/odom` and `/tf`.
 
+**Nav2 never activates, the robot stands still, nothing on `/cmd_vel`:**
+Seen once in 4 launches on 2026-12-30 with the launch file before this fix, at a load average of 18.6 on 8 threads. The lifecycle manager log ends at `Configuring controller_server`, and controller_server prints
+```
+failed to send response to /controller_server/change_state (timeout): client will not receive response
+```
+controller_server stayed `inactive` and the other six servers `unconfigured` for over 3 minutes: the Humble lifecycle manager waits for that reply without a timeout. The launch file now passes `autostart: false` to Nav2 and calls `/lifecycle_manager_navigation/manage_nodes` (STARTUP) `nav2_activate_delay` seconds (default 6.0) after the Nav2 nodes start, so the request is no longer sent in the first half second. On a slower machine raise it: `nav2_activate_delay:=12.0`. If it still happens, relaunch.
+
+**Gazebo exits about 2 s after start with a segmentation fault:**
+The backtrace is in `libgz-transport13` (`Discovery::RecvMessages` → `gz::transport::env` → `getenv`), which is Gazebo's own code and not this package. Seen in 1 of 4 launches on 2026-12-30. Run the `pkill` line above and launch again.
+
 **RViz: `RobotModel` shows a red error and `TF` a warning on `wheel_left_link` / `wheel_right_link`:**
 ```bash
 ros2 node list | grep joint_state_publisher   # must print nothing, this launch starts none
