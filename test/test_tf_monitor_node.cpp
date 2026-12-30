@@ -3,11 +3,15 @@
 #include <gtest/gtest.h>
 
 #include <chrono>
+#include <cstdarg>
+#include <cstdio>
 #include <memory>
+#include <string>
 
 #include <geometry_msgs/msg/pose_array.hpp>
 #include <nav_msgs/msg/odometry.hpp>
 #include <rclcpp/rclcpp.hpp>
+#include <rcutils/logging.h>
 
 #include "tf_explorer/tf_monitor_node.hpp"
 
@@ -100,4 +104,37 @@ TEST(TFMonitorNode, PoseHistoryKeepsOnlyTheNewest100Poses)
     EXPECT_DOUBLE_EQ(last->poses.back().position.x, 149.0);
   }
   rclcpp::shutdown();
+}
+
+static std::string g_log;
+
+static void keep_log(
+  const rcutils_log_location_t *, int, const char *, rcutils_time_point_value_t,
+  const char * format, va_list * args)
+{
+  char line[512];
+  va_list copy;
+  va_copy(copy, *args);
+  vsnprintf(line, sizeof(line), format, copy);
+  va_end(copy);
+  g_log += std::string(line) + "\n";
+}
+
+TEST(TFMonitorNode, EveryMissingTransformIsNamedInTheReport)
+{
+  rclcpp::init(0, nullptr);
+  rcutils_logging_set_output_handler(keep_log);
+  {
+    auto monitor = std::make_shared<tf_explorer::TFMonitorNode>();
+    rclcpp::executors::SingleThreadedExecutor exec;
+    exec.add_node(monitor);
+    const auto end = std::chrono::steady_clock::now() + 3s;   // one report, the timer runs at 2 s
+    while (std::chrono::steady_clock::now() < end) {
+      exec.spin_once(50ms);
+    }
+  }
+  rclcpp::shutdown();
+  for (const char * link : {"map->odom", "odom->base_link", "base_link->base_scan", "map->base_link"}) {
+    EXPECT_NE(g_log.find(std::string("TF ") + link), std::string::npos) << link << " is not in the log";
+  }
 }

@@ -1,6 +1,7 @@
 #ifndef TF_EXPLORER__TF_ANOMALY_DETECTOR_HPP_
 #define TF_EXPLORER__TF_ANOMALY_DETECTOR_HPP_
 
+#include <map>
 #include <set>
 #include <string>
 
@@ -31,6 +32,7 @@ public:
 private:
   void check_transforms();
   void check_single_transform(const std::string & parent, const std::string & child);
+  void warn_every_5s(const std::string & link, const std::string & fault, const std::string & text);
   bool is_static_chain(const std::string & parent, const std::string & child) const;
   
   // TF infrastructure
@@ -55,6 +57,10 @@ private:
   
   // Store previous transforms to detect jumps
   std::map<std::string, geometry_msgs::msg::TransformStamped> previous_transforms_;
+  
+  // Last log line per link and fault. RCLCPP_WARN_THROTTLE has one timer per code line, so the
+  // first unhealthy link would hide the others.
+  std::map<std::string, rclcpp::Time> last_warn_;
   
   // Thresholds
   double max_transform_age_{1.0};      // seconds

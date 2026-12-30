@@ -5,6 +5,8 @@
 
 #include <chrono>
 #include <cmath>
+#include <cstdarg>
+#include <cstdio>
 #include <functional>
 #include <memory>
 #include <stdexcept>
@@ -12,6 +14,7 @@
 
 #include <geometry_msgs/msg/transform_stamped.hpp>
 #include <rclcpp/rclcpp.hpp>
+#include <rcutils/logging.h>
 #include <rosgraph_msgs/msg/clock.hpp>
 #include <tf2_ros/static_transform_broadcaster.h>
 #include <tf2_ros/transform_broadcaster.h>
@@ -84,6 +87,40 @@ protected:
   TFDiagnostics::SharedPtr found_;
   std::string child_{"odom"};
 };
+
+static std::string g_log;
+
+static void keep_log(
+  const rcutils_log_location_t *, int, const char *, rcutils_time_point_value_t,
+  const char * format, va_list * args)
+{
+  char line[512];
+  va_list copy;
+  va_copy(copy, *args);
+  vsnprintf(line, sizeof(line), format, copy);
+  va_end(copy);
+  g_log += std::string(line) + "\n";
+}
+
+// One log line per transform: a missing map -> odom must not hide that odom -> base_link is missing too.
+TEST_F(TFAnomalyDetectorTest, EveryMissingTransformIsNamedInTheLog)
+{
+  const auto before = rcutils_logging_get_output_handler();
+  g_log.clear();
+  rcutils_logging_set_output_handler(keep_log);
+  const auto end = std::chrono::steady_clock::now() + 2s;   // several checks at 2 Hz
+  while (std::chrono::steady_clock::now() < end) {
+    exec_.spin_once(20ms);
+  }
+  rcutils_logging_set_output_handler(before);
+  for (const char * link : {"map->odom", "odom->base_link", "map->base_link"}) {
+    const std::string line = std::string("MISSING: ") + link;
+    const auto first = g_log.find(line);
+    EXPECT_NE(first, std::string::npos) << link << " is not in the log";
+    // still limited to one line in 5 s
+    EXPECT_EQ(g_log.find(line, first + 1), std::string::npos) << link << " is logged at every check";
+  }
+}
 
 TEST_F(TFAnomalyDetectorTest, MissingTransformIsUnhealthy)
 {

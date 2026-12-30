@@ -82,6 +82,18 @@ bool TFAnomalyDetector::is_static_chain(
   return true;
 }
 
+void TFAnomalyDetector::warn_every_5s(
+  const std::string & link, const std::string & fault, const std::string & text)
+{
+  const rclcpp::Time now = steady_clock_.now();
+  const auto last = last_warn_.find(fault + link);
+  if (last != last_warn_.end() && (now - last->second).seconds() < 5.0) {
+    return;
+  }
+  last_warn_[fault + link] = now;
+  RCLCPP_WARN(this->get_logger(), "%s: %s %s", fault.c_str(), link.c_str(), text.c_str());
+}
+
 void TFAnomalyDetector::check_single_transform(
   const std::string & parent, 
   const std::string & child)
@@ -107,6 +119,7 @@ void TFAnomalyDetector::check_single_transform(
   }
   
   std::string key = parent + "_" + child;
+  const std::string link = parent + "->" + child;
   
   try {
     // Lookup the transform
@@ -150,12 +163,10 @@ void TFAnomalyDetector::check_single_transform(
     
     if (is_stale) {
       diag.status_message = "STALE: Transform is " + std::to_string(age) + "s old";
-      RCLCPP_WARN_THROTTLE(this->get_logger(), *this->get_clock(), 5000,
-        "STALE: %s->%s is %.2fs old", parent.c_str(), child.c_str(), age);
+      warn_every_5s(link, "STALE", "is " + std::to_string(age) + "s old");
     } else if (is_future) {
       diag.status_message = "FUTURE: Transform is " + std::to_string(-age) + "s ahead of now";
-      RCLCPP_WARN_THROTTLE(this->get_logger(), *this->get_clock(), 5000,
-        "FUTURE: %s->%s is %.2fs ahead of now", parent.c_str(), child.c_str(), -age);
+      warn_every_5s(link, "FUTURE", "is " + std::to_string(-age) + "s ahead of now");
     } else if (diag.jump_detected) {
       diag.status_message = "JUMP: Position jumped " + 
         std::to_string(diag.position_jump_meters) + "m";
@@ -169,8 +180,7 @@ void TFAnomalyDetector::check_single_transform(
     diag.status_message = std::string("MISSING: ") + ex.what();
     diag.transform_age_seconds = -1.0;
     
-    RCLCPP_WARN_THROTTLE(this->get_logger(), *this->get_clock(), 5000,
-      "MISSING: %s->%s: %s", parent.c_str(), child.c_str(), ex.what());
+    warn_every_5s(link, "MISSING", ex.what());
   }
   
   diagnostics_pub_->publish(diag);

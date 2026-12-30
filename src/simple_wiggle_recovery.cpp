@@ -80,7 +80,7 @@ int main(int argc, char ** argv)
   rclcpp::init(argc, argv);
   auto node = std::make_shared<tf_explorer::SimpleWiggleRecovery>();
   
-  // Spin until wiggle is done (or use spin_some in a loop)
+  // Spins until Ctrl+C: the node stays up, idle, after the wiggle is done
   rclcpp::spin(node);
   
   rclcpp::shutdown();

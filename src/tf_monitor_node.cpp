@@ -54,8 +54,8 @@ void TFMonitorNode::log_transform(const std::string & from, const std::string & 
       t.transform.translation.y,
       t.transform.translation.z);
   } catch (const tf2::TransformException & ex) {
-    RCLCPP_WARN_THROTTLE(get_logger(), *get_clock(), 10000,
-      "TF %s->%s: %s", from.c_str(), to.c_str(), ex.what());
+    // No throttle: its timer belongs to this line, so one missing link would hide the others.
+    RCLCPP_WARN(get_logger(), "TF %s->%s: %s", from.c_str(), to.c_str(), ex.what());
   }
 }
 

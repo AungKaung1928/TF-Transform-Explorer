@@ -64,6 +64,8 @@ global_costmap:
         zone_min_y: 1.0
         zone_max_y: 2.0
 ```
+The zone is in the costmap's own `global_frame`: `map` for the global costmap, `odom` for the local one. In the local costmap the zone therefore moves on the map whenever SLAM corrects `map → odom`.
+
 A zone that only partly overlaps the costmap is clipped to it, and the layer writes only inside the update window it is given (unit tests: `test/test_keepout_layer.cpp`).
 
 
