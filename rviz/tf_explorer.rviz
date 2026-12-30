@@ -37,7 +37,7 @@ Visualization Manager:
       Value: true
     - Alpha: 0.7
       Class: rviz_default_plugins/Map
-      Color Scheme: raw
+      Color Scheme: map
       Draw Behind: true
       Enabled: true
       Name: Map
