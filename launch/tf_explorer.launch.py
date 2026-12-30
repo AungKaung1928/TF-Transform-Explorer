@@ -9,7 +9,8 @@ import os
 
 from ament_index_python.packages import get_package_share_directory
 from launch import LaunchDescription
-from launch.actions import DeclareLaunchArgument, IncludeLaunchDescription, SetEnvironmentVariable, TimerAction
+from launch.actions import (DeclareLaunchArgument, ExecuteProcess, IncludeLaunchDescription,
+                            SetEnvironmentVariable, TimerAction)
 from launch.conditions import IfCondition
 from launch.launch_description_sources import PythonLaunchDescriptionSource
 from launch.substitutions import Command, LaunchConfiguration, PythonExpression
@@ -88,7 +89,18 @@ def generate_launch_description():
         ]
     )
 
-    # 3. Nav2
+    # 3. Nav2. autostart is off: the lifecycle manager used to call change_state about 0.5 s
+    # after its own start, and on a loaded machine controller_server's reply was lost
+    # ("failed to send response to /controller_server/change_state (timeout)"); the Humble
+    # manager then waits for that reply for ever. STARTUP is requested instead once the
+    # nodes have had nav2_activate_delay seconds to discover each other. `timeout` bounds
+    # the call, which otherwise waits for the service without limit.
+    nav2_startup = ExecuteProcess(
+        cmd=['timeout', '120', 'ros2', 'service', 'call',
+             '/lifecycle_manager_navigation/manage_nodes',
+             'nav2_msgs/srv/ManageLifecycleNodes', '{command: 0}'],   # 0 = STARTUP
+        output='screen',
+    )
     nav2 = TimerAction(
         period=10.0,
         actions=[
@@ -98,9 +110,12 @@ def generate_launch_description():
                 ),
                 launch_arguments={
                     'use_sim_time': use_sim_time,
+                    'autostart': 'false',
                     'params_file': os.path.join(pkg_dir, 'config', 'nav2_params.yaml')
                 }.items()
-            )
+            ),
+            TimerAction(period=LaunchConfiguration('nav2_activate_delay'),
+                        actions=[nav2_startup]),
         ]
     )
 
@@ -144,6 +159,9 @@ def generate_launch_description():
         DeclareLaunchArgument(
             'rviz', default_value='true',
             description='false = rviz2 is not started'),
+        DeclareLaunchArgument(
+            'nav2_activate_delay', default_value='6.0',
+            description='seconds between starting the Nav2 nodes and asking them to activate'),
         set_resource_path,
         gz_sim,
         robot_state_publisher,
