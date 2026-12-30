@@ -10,8 +10,9 @@ import os
 from ament_index_python.packages import get_package_share_directory
 from launch import LaunchDescription
 from launch.actions import DeclareLaunchArgument, IncludeLaunchDescription, SetEnvironmentVariable, TimerAction
+from launch.conditions import IfCondition
 from launch.launch_description_sources import PythonLaunchDescriptionSource
-from launch.substitutions import Command, LaunchConfiguration
+from launch.substitutions import Command, LaunchConfiguration, PythonExpression
 from launch_ros.actions import Node
 
 
@@ -21,6 +22,8 @@ def generate_launch_description():
     ros_gz_sim_dir = get_package_share_directory('ros_gz_sim')
 
     use_sim_time = LaunchConfiguration('use_sim_time', default='true')
+    gui = LaunchConfiguration('gui')
+    rviz_on = LaunchConfiguration('rviz')
 
     world_file = os.path.join(pkg_dir, 'worlds', 'explorer_world.sdf')
     xacro_file = os.path.join(pkg_dir, 'description', 'turtlebot3_burger.urdf.xacro')
@@ -35,7 +38,11 @@ def generate_launch_description():
     # 1. Gazebo Harmonic + robot
     gz_sim = IncludeLaunchDescription(
         PythonLaunchDescriptionSource(os.path.join(ros_gz_sim_dir, 'launch', 'gz_sim.launch.py')),
-        launch_arguments={'gz_args': f'-r -v 4 {world_file}'}.items(),
+        # gui:=false adds -s: server only, so no "gz sim gui" process and no window.
+        launch_arguments={'gz_args': [
+            '-r -v 4 ',
+            PythonExpression(["'' if '", gui, "'.lower() in ('true', '1') else '-s '"]),
+            world_file]}.items(),
     )
 
     robot_state_publisher = Node(
@@ -123,13 +130,20 @@ def generate_launch_description():
                 name='rviz2',
                 arguments=['-d', os.path.join(pkg_dir, 'rviz', 'tf_explorer.rviz')],
                 parameters=[{'use_sim_time': use_sim_time}],
-                output='screen'
+                output='screen',
+                condition=IfCondition(rviz_on)
             )
         ]
     )
 
     return LaunchDescription([
         DeclareLaunchArgument('use_sim_time', default_value='true'),
+        DeclareLaunchArgument(
+            'gui', default_value='true',
+            description='false = Gazebo server only (no window); physics, lidar and bridge still run'),
+        DeclareLaunchArgument(
+            'rviz', default_value='true',
+            description='false = rviz2 is not started'),
         set_resource_path,
         gz_sim,
         robot_state_publisher,
