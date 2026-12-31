@@ -64,6 +64,17 @@ protected:
       map_to_odom(x, probe_->now() - rclcpp::Duration::from_seconds(age_s)));
   }
 
+  // Keeps the first detector alive: Humble's TransformListener hangs in its destructor when that
+  // runs before its thread has started to spin.
+  void use_sim_time()
+  {
+    exec_.remove_node(detector_);
+    wall_time_detector_ = detector_;
+    detector_ = std::make_shared<tf_explorer::TFAnomalyDetector>(
+      rclcpp::NodeOptions().parameter_overrides({{"use_sim_time", true}}));
+    exec_.add_node(detector_);
+  }
+
   // Spins up to 10 s, calling `publish` each round, until a map -> child_ report matches `wanted`.
   TFDiagnostics::SharedPtr wait_for(
     std::function<bool(const TFDiagnostics &)> wanted, std::function<void()> publish = []() {})
@@ -79,6 +90,7 @@ protected:
   }
 
   std::shared_ptr<tf_explorer::TFAnomalyDetector> detector_;
+  std::shared_ptr<tf_explorer::TFAnomalyDetector> wall_time_detector_;
   rclcpp::Node::SharedPtr probe_;
   std::shared_ptr<tf2_ros::TransformBroadcaster> broadcaster_;
   rclcpp::Subscription<TFDiagnostics>::SharedPtr sub_;
@@ -281,10 +293,7 @@ TEST_F(TFAnomalyDetectorTest, UnstampedDynamicTransformIsStale)
 // use_sim_time without a /clock message: now() stays 0 and no age can be computed.
 TEST_F(TFAnomalyDetectorTest, NoClockIsUnhealthyUntilTheClockRuns)
 {
-  exec_.remove_node(detector_);
-  detector_ = std::make_shared<tf_explorer::TFAnomalyDetector>(
-    rclcpp::NodeOptions().parameter_overrides({{"use_sim_time", true}}));
-  exec_.add_node(detector_);
+  use_sim_time();
 
   auto d = wait_for(
     [](const TFDiagnostics & m) {return m.status_message.rfind("MISSING", 0) != 0;},
@@ -328,10 +337,7 @@ TEST_F(TFAnomalyDetectorTest, FutureTransformIsUnhealthyButASmallLeadIsNot)
 // When /clock stops, now() stops with it and the last transform would stay fresh for ever.
 TEST_F(TFAnomalyDetectorTest, StoppedClockIsUnhealthyUntilItRunsAgain)
 {
-  exec_.remove_node(detector_);
-  detector_ = std::make_shared<tf_explorer::TFAnomalyDetector>(
-    rclcpp::NodeOptions().parameter_overrides({{"use_sim_time", true}}));
-  exec_.add_node(detector_);
+  use_sim_time();
   auto clock_pub = probe_->create_publisher<rosgraph_msgs::msg::Clock>("/clock", 10);
   const auto is_ok = [](const TFDiagnostics & m) {return m.status_message == "OK";};
   const auto run = [&]() {
@@ -356,4 +362,6 @@ TEST_F(TFAnomalyDetectorTest, ParametersCannotBeChangedLater)
   for (const char * name : {"max_transform_age", "max_position_jump"}) {
     EXPECT_FALSE(detector_->set_parameter(rclcpp::Parameter(name, 3.0)).successful) << name;
   }
+  // Do not destroy the detector right after its start, see use_sim_time().
+  EXPECT_TRUE(wait_for([](const TFDiagnostics &) {return true;}));
 }
