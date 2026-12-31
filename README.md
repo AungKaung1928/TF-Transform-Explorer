@@ -46,7 +46,7 @@ ros2 launch tf_explorer tf_explorer.launch.py gui:=false rviz:=false   # no wind
 # goal at 24 s (9 s + startup_delay 15 s) and retries every 2 s until Nav2 is active.
 ```
 
-`gui:=false` starts the Gazebo server only (`-s`): the robot, physics and lidar still run. On a laptop without a graphics card the Gazebo window was the largest load (one reading on 2026-12-30 with both windows open, 8 CPU threads, Intel Iris Xe: 124 % of one thread, RViz 27 %), so this is the lighter way to watch the robot in RViz.
+`gui:=false` starts the Gazebo server only (`-s`): the robot, physics and lidar still run. On a laptop without a separate graphics card the Gazebo window can be a large load, so this is the lighter way to watch the robot in RViz.
 
 Before relaunching, `pkill -9 -f "gz sim"`: two `gz sim` servers on one bus corrupt `/clock`, `/odom` and `/tf`.
 
