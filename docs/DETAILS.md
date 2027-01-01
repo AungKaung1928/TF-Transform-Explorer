@@ -219,5 +219,5 @@ Normal until Gazebo and SLAM publish their transforms. If one stays after that, 
 Expected. The Burger model has no depth camera; the subscription stays idle. Add an RGB-D sensor to the xacro and a `sensor_msgs/PointCloud2` entry to `config/gz_bridge.yaml` if you want it.
 
 **Robot not moving:**
-- Wait 15+ seconds for Nav2 to fully activate
+- Wait at least 24 seconds after the launch: Nav2 is asked to start at 16 s, and the first goal is sent at 24 s or later
 - Check patrol_node is running: `ros2 node list | grep patrol`

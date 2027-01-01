@@ -2,7 +2,7 @@
 
 [![ci](https://github.com/AungKaung1928/TF-Transform-Explorer/actions/workflows/ci.yml/badge.svg)](https://github.com/AungKaung1928/TF-Transform-Explorer/actions/workflows/ci.yml) [![license: MIT](https://img.shields.io/badge/license-MIT-blue)](LICENSE) [![ROS 2 Humble](https://img.shields.io/badge/ROS%202-Humble-blue)](.github/workflows/ci.yml)
 
-ROS 2 Humble package for a TurtleBot3 Burger in Gazebo Harmonic: SLAM, Nav2 patrol, a TF anomaly detector that publishes its own `TFDiagnostics` message, and a Nav2 keepout costmap plugin. One launch file starts all of it; 12 patrol goals reached in two 50 s windows, 0 aborts.
+ROS 2 Humble package for a TurtleBot3 Burger in Gazebo Harmonic: SLAM, Nav2 patrol, a TF anomaly detector that publishes its own `TFDiagnostics` message, and a Nav2 keepout costmap plugin. One launch file starts all of it except the keepout plugin, which is built but [off by default](docs/DETAILS.md#nav2-costmap-plugin); 12 patrol goals reached in two 50 s windows, 0 aborts.
 
 ## Measured (Gazebo Harmonic, 2026-09-05)
 
